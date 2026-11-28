@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.3](https://github.com/SeanCassiere/waypoint/compare/v0.9.2...v0.9.3) (2026-11-28)
+
+
+### Bug Fixes
+
+* **ui:** clicking a Files tree row no longer selects its text ([#172](https://github.com/SeanCassiere/waypoint/issues/172)) ([99e9f7f](https://github.com/SeanCassiere/waypoint/commit/99e9f7f8c8cf2e068997aaa02e16454f5959ec93))
+* **viewer:** align About card labels with their value's first line ([#173](https://github.com/SeanCassiere/waypoint/issues/173)) ([37d6063](https://github.com/SeanCassiere/waypoint/commit/37d606347d9e2379ae708eac89da586950429c05))
+
 ## [0.9.2](https://github.com/SeanCassiere/waypoint/compare/v0.9.1...v0.9.2) (2026-11-23)
 
 
