@@ -179,6 +179,25 @@ const scenario: ViewerScenario = {
       "f focuses the first folder's row",
     );
 
+    // The rows are controls: double-clicking a folder's row doesn't select its name, and a
+    // file's row can't be selected either; the focus outline still shows.
+    const docs = page.locator('#tp-files details[data-dir="docs/"] > summary');
+    await docs.dblclick();
+    await settle(page);
+    assert.equal(await page.evaluate("getSelection().toString()"), "", "no text is selected");
+    assert.deepEqual(
+      await page.evaluate(
+        `['#tp-files details[data-dir="docs/"] > summary', '#tp-files a[data-file="docs/readme.md"]'].map((s) => getComputedStyle(document.querySelector(s)).userSelect)`,
+      ),
+      ["none", "none"],
+    );
+    await docs.focus();
+    assert.notEqual(
+      await page.evaluate("getComputedStyle(document.activeElement).outlineStyle"),
+      "none",
+      "the focused row keeps its outline",
+    );
+
     // Without script the folders still toggle natively, and there's no button.
     const plain = await ctx.browser.newContext({ javaScriptEnabled: false });
     try {

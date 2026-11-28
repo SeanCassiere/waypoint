@@ -56,8 +56,9 @@ export const panelCss: string = `.shell{display:grid;grid-template-columns:var(-
  * Files panel): rows are control-radius boxes in `--ink-2`, hover is the ink film, and the current
  * file is selected with the `--sel-bg` film and a hairline ring, its name in ink and bold. Touch:
  * folders start collapsed (D72), so their rows are the tree's main target; 44 px rows.
+ * Rows are controls, so clicking (or double-clicking) one never selects its text.
  */
-export const treeCss: string = `.tree a,.tree .dir,.tree summary{display:flex;align-items:center;gap:7px;padding:5px 8px;border-radius:var(--rd-2);text-decoration:none;color:var(--ink-2);font-size:13.5px;min-width:0}
+export const treeCss: string = `.tree a,.tree .dir,.tree summary{display:flex;align-items:center;gap:7px;padding:5px 8px;border-radius:var(--rd-2);text-decoration:none;color:var(--ink-2);font-size:13.5px;min-width:0;-webkit-user-select:none;user-select:none}
 @media(pointer:coarse){.tree a,.tree summary{min-height:var(--tap)}}
 .tree a span.nm,.tree a>b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tree a:hover,.tree summary:hover{background:var(--hover)}
