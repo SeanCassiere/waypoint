@@ -1,7 +1,8 @@
 // NAV-11: About this collection at the foot of the Files tab, and one Collection details dialog:
 // Save enables after an edit, Enter never closes it unsaved, projects and tags are suggested from
 // other collections, the JSON error is the browser's own and nothing is sent, a save flashes and
-// reloads, it opens without script with Save disabled, and on phones its fields are 44 px.
+// reloads, it opens without script with Save disabled, on phones its fields are 44 px, and each
+// label in the card is level with its value's first line.
 // Runs alone, on its own writer (sync off).
 import type { BrowserContext, Page } from "playwright";
 import { z } from "zod";
@@ -34,6 +35,28 @@ const overflowing = (page: Page): Promise<string[]> =>
     `[...document.querySelectorAll("dialog#details[open], #tp-files, #tp-files .about")]
       .filter((e) => e.getClientRects().length > 0 && e.scrollWidth > e.clientWidth)
       .map((e) => (e.id || e.className) + " " + e.scrollWidth + ">" + e.clientWidth)`,
+  );
+/** The card's labels that aren't level with their value's first line: each label's middle is
+ *  compared with the middle of its value's first character (a label centred against values that
+ *  wrap sits beside a later token or line). */
+const misaligned = (page: Page): Promise<string[]> =>
+  strings(
+    page,
+    `[...document.querySelectorAll("#tp-files .about dt")].flatMap((dt) => {
+      const dd = dt.nextElementSibling;
+      const walker = document.createTreeWalker(dd, NodeFilter.SHOW_TEXT, {
+        acceptNode: (node) => (node.data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP),
+      });
+      const text = walker.nextNode();
+      const range = document.createRange();
+      const start = text.data.search(/\\S/);
+      range.setStart(text, start);
+      range.setEnd(text, start + 1);
+      const first = range.getBoundingClientRect();
+      const label = dt.getBoundingClientRect();
+      const offset = (label.top + label.bottom) / 2 - (first.top + first.bottom) / 2;
+      return Math.abs(offset) <= 3 ? [] : [dt.textContent + " " + offset.toFixed(1) + "px"];
+    })`,
   );
 /** Waits until the element and its subtree have finished animating (the panel sheet slide and the
  *  dialog's open transition move their boxes by fractions of a pixel while they run). */
@@ -205,6 +228,7 @@ const scenario: ViewerScenario = {
     assert.equal(patches, 2, "one PATCH for Enter");
     await success.filter({ hasText: "Details saved" }).waitFor({ state: "visible" });
     assert.ok((await tokens(page)).includes("ops"), "the card lists ops");
+    assert.deepEqual(await misaligned(page), [], "each label is level with its value's first line");
 
     // More → Rename… focuses Title. The flash is dismissed first: opening any dialog from the
     // More menu while a toast is up throws in toast.ts's raise() (showPopover during another show
@@ -308,6 +332,8 @@ const scenario: ViewerScenario = {
       await longAbout.scrollIntoViewIfNeeded();
       assert.deepEqual(await tokens(at), [LONG_PROJECT, LONG_TAG, LONG_HOST], label);
       assert.deepEqual(await overflowing(at), [], `the card fits at ${label}`);
+      // The long values wrap, so a label centred against its value would sit lines below its top.
+      assert.deepEqual(await misaligned(at), [], `the labels are level at ${label}`);
       await longAbout.getByRole("button", { name: "Edit" }).click();
       const longDialog = at.locator("dialog#details");
       await longDialog.waitFor({ state: "visible" });
