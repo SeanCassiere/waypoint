@@ -779,7 +779,9 @@
   gap: 7px 10px;
   margin: 0;
   font-size: 13px;
-  align-items: center;
+  /* Each label sits on its value's first line, not the middle of values that wrap (tags, long
+   *  values, the date and count). */
+  align-items: baseline;
 }
 .about dt {
   color: var(--ink-2);
