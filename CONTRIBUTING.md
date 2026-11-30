@@ -90,7 +90,8 @@ what needs care. The specs are in [docs/](docs/), starting with the [glossary](d
     every tracked file.
   - Shell scripts pass `shellcheck`; workflows pin every action by commit SHA, with the version
     in a comment, and run on GitHub-hosted runners only (`scripts/check-hosted-runners.ts`).
-- Formatting is oxfmt (`pnpm format`), lint is oxlint (`oxlint.config.ts`).
+- Formatting is oxfmt (`pnpm format`), lint is oxlint (`oxlint.config.ts`). A lint warning fails
+  `pnpm lint` (and CI) just as an error does.
 
 ## Pull requests
 

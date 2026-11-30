@@ -23,7 +23,7 @@
     "notices": "node scripts/third-party-notices.ts",
     "notices:check": "node scripts/third-party-notices.ts --check",
     "format:check:root": "oxfmt --check .",
-    "lint:root": "oxlint . && pnpm core:guard",
+    "lint:root": "oxlint . --deny-warnings && pnpm core:guard",
     "typecheck:root": "tsc -p tsconfig.json"
   },
   "devDependencies": {

@@ -33,8 +33,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
       - run: pnpm format:check
-      # Type-aware oxlint, then the core import guard (`pnpm core:guard`). Workspace packages'
-      # types come from source (the `@waypoint/source` export condition), so nothing is built.
+      # Type-aware oxlint, where a warning fails as an error does, then the core import guard
+      # (`pnpm core:guard`). Workspace packages' types come from source (the `@waypoint/source`
+      # export condition), so nothing is built.
       - run: pnpm lint
       # Every shell script (deploy tooling, CI helpers). shellcheck comes with the runner image.
       - run: shellcheck -x deploy/*.sh deploy/lib/*.sh scripts/*.sh
