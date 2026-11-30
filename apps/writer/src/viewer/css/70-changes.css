@@ -1,7 +1,10 @@
 /* Changes: an 860 px column, centred in the scroller. The summary row runs the scroller's full
    width while its contents stay on the column. */
+/* Positioned so the rows' visually hidden labels (.vh) scroll with their rows instead of sitting
+   against the shell. */
 .cmp {
   --cmp-col: min(860px, calc(100% - 56px));
+  position: relative;
   overflow: auto;
   flex: 1;
   padding: 0 0 72px;
