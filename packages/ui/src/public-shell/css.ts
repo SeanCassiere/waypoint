@@ -133,13 +133,17 @@ export const menuCss: string = `[popover]{margin:0;inset:auto;padding:0;border:0
  *  - Below WIDE_MIN a closed panel is `display:none` (never off-screen and focusable) and the open
  *    one is panelCss's side sheet, a bottom sheet with a grab handle and Done on phones, over a
  *    tinted scrim.
+ * `#shell` also clips (overflow:clip, no scroll container), so nothing positioned inside it (the
+ * visually hidden `.vh` labels a long tree carries) can give the page something to scroll; print
+ * lets it grow again.
  * The header ("Files N") shows at every width, and above the tree the script's Expand all /
  * Collapse all (D75): the writer's `.ttools` row with a quiet `.btn.ghost.sm` (the writer's
  * `.txtbtn` stays the writer's: it serves many other pages there). Rows: icon, name (`b`, one
  * line with an ellipsis; wrapped without script, which sets the full path as `title`),
  * "download, size" marker. Done (phones only) is a `.btn`.
  */
-export const sidebarCss: string = `.shell{flex:1;min-height:0;position:relative}
+export const sidebarCss: string = `.shell{flex:1;min-height:0;position:relative;overflow:clip}
+@media print{.shell{overflow:visible}}
 .shell>main{grid-column:-2;min-width:0;min-height:0}
 .panel{height:auto}
 .shd{display:flex;align-items:center;gap:8px;flex:none;min-height:41px;padding:6px 10px 6px 16px;border-bottom:1px solid var(--rule)}

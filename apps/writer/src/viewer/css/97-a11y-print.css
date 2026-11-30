@@ -28,5 +28,6 @@
   }
   .shell {
     height: auto;
+    overflow: visible;
   }
 }

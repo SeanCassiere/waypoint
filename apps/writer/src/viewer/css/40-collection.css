@@ -374,8 +374,15 @@
 }
 /* The panel and its peek are panelCss (packages/ui/src/panel-css.ts); the page owns the shell's
    height and where the panel starts (under the bar, whose height varies with the page and the
-   width, so --panel-top is set on the shell, under body's --bar-h). */
+   width, so --panel-top is set on the shell, under body's --bar-h).
+   The shell fills the window under the bar and its regions scroll themselves, so nothing in it may
+   reach the document's scroll area: a visually hidden label (.vh, absolutely positioned) with no
+   positioned ancestor is placed against the root, and one far down a long diff or Files tree made the page
+   scroll, sliding the shell up under the sticky bar. Being their containing block and clipping
+   (clip, not hidden, so it is no scroll container script or find-in-page could scroll) keeps them in. */
 .shell {
+  position: relative;
+  overflow: clip;
   height: calc(100dvh - var(--bar-h));
   --panel-top: var(--bar-h);
   --panel-w: 316px;
