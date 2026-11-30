@@ -295,8 +295,7 @@ export function createApp(s: HttpServices): Hono {
     };
   }
   async function revisionSummary(id: string) {
-    const { files, ...rest } = await s.reads.getRevision(id);
-    void files;
+    const { files: _files, ...rest } = await s.reads.getRevision(id);
     return rest;
   }
   app.onError((error, c) => {
@@ -1229,8 +1228,7 @@ export function createApp(s: HttpServices): Hono {
       );
       return c.html(html, 200, { "cache-control": "private, max-age=3600" });
     }
-    const { ops, ...diff } = await fileDiff(file, mode);
-    void ops;
+    const { ops: _ops, ...diff } = await fileDiff(file, mode);
     return c.json(diff);
   });
   async function serve(
