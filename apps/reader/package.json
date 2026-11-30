@@ -15,9 +15,9 @@
     "@waypoint/core": "workspace:*",
     "@waypoint/ui": "workspace:*",
     "aws4fetch": "^1.0.20",
-    "hono": "^4.13.19"
+    "hono": "^4.13.23"
   },
   "devDependencies": {
-    "wrangler": "4.165.0"
+    "wrangler": "4.169.1"
   }
 }

@@ -315,9 +315,8 @@ describe("Connect an agent, gallery and watchers", () => {
   });
   it("the MCP server bundle sends X-Waypoint-Client", async () => {
     const seen: string[] = [];
-    const client = new WaypointClient("http://writer.test", "devbox", undefined, (input, init) => {
+    const client = new WaypointClient("http://writer.test", "devbox", undefined, (_input, init) => {
       seen.push(new Headers(init?.headers).get("x-waypoint-client") ?? "");
-      void input;
       return Promise.resolve(new Response(JSON.stringify({ collections: [], next_cursor: null })));
     });
     client.clientName = "claude-code";

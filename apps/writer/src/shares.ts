@@ -288,8 +288,7 @@ export async function shareViews(
   );
 }
 export function withoutCollection(view: ShareView): ShareLink {
-  const { collection, ...link } = view;
-  void collection;
+  const { collection: _collection, ...link } = view;
   return link;
 }
 
