@@ -27,6 +27,9 @@ export default defineConfig({
     "typescript/require-await": "error",
     // The page global that exposes the release version (named by the owner).
     "no-underscore-dangle": ["error", { allow: ["_WAYPOINT_VERSION"] }],
+    // Asks for objects to be mutated in place instead of copied in `map`; the copies are small and
+    // some are deliberate (they keep shared rows unchanged), so the trade isn't worth it.
+    "oxc/no-map-spread": "off",
   },
   overrides: [
     {
@@ -36,6 +39,11 @@ export default defineConfig({
     {
       files: ["tests/**", "*/*/tests/**"],
       rules: { "vitest/expect-expect": ["error", { assertFunctionNames: ["expect", "code"] }] },
+    },
+    {
+      // Test steps and dev scripts run one after another on purpose.
+      files: ["tests/**", "*/*/tests/**", "scripts/**", "*/*/scripts/**"],
+      rules: { "eslint/no-await-in-loop": "off" },
     },
     { files: ["packages/core/tests/fixtures/**"], rules: { "import/no-unassigned-import": "off" } },
   ],

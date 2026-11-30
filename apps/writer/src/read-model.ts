@@ -1009,8 +1009,10 @@ export class ReadModel {
       const updatedAt = latest?.created_at ?? row.created_at;
       if (options.tags?.length) {
         const tags = meta.tags;
-        const list = (Array.isArray(tags) ? tags : [tags]).map((tag) => String(tag).toLowerCase());
-        if (!options.tags.every((tag) => list.includes(tag.toLowerCase()))) continue;
+        const list = new Set(
+          (Array.isArray(tags) ? tags : [tags]).map((tag) => String(tag).toLowerCase()),
+        );
+        if (!options.tags.every((tag) => list.has(tag.toLowerCase()))) continue;
       }
       if (options.host) {
         const wanted = options.host.toLowerCase();
