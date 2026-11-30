@@ -43,6 +43,7 @@ export function inSeries<T>(items: Iterable<T>, fn: (item: T) => Promise<unknown
 export async function retrySyncBusy<T>(operation: () => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Retries, one at a time.
       return await operation();
     } catch (error) {
       if (
@@ -53,6 +54,7 @@ export async function retrySyncBusy<T>(operation: () => Promise<T>): Promise<T> 
         attempt >= 5
       )
         throw error;
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Retries, one at a time.
       await delay(10 * (attempt + 1));
     }
   }
@@ -154,6 +156,7 @@ export class Db implements DbHandle {
   private async retryBusy<T>(fn: () => Promise<T>): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       try {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Retries, one at a time.
         return await fn();
       } catch (error) {
         if (
@@ -164,6 +167,7 @@ export class Db implements DbHandle {
           attempt >= 5
         )
           throw error;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Retries, one at a time.
         await delay(10 * (attempt + 1));
       }
     }

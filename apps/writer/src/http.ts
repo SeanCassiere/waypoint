@@ -644,6 +644,7 @@ export function createApp(s: HttpServices): Hono {
     let count = 0;
     try {
       while (count < bytes.length) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Reads the file in order until the buffer is full.
         const read = await handle.read(bytes, count, bytes.length - count, count);
         if (!read.bytesRead) break;
         count += read.bytesRead;
@@ -995,6 +996,7 @@ export function createApp(s: HttpServices): Hono {
               [id],
             );
             for (const revision of revisions)
+              // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
               await tx.run(
                 "INSERT INTO pending_r2_deletes (key,requested_at) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET next_attempt_at=NULL,last_error=NULL",
                 [`manifests/${revision.id}.json`, Date.now()],
@@ -1113,9 +1115,11 @@ export function createApp(s: HttpServices): Hono {
       ) {
         if (notified) {
           notified = false;
+          // oxlint-disable-next-line eslint/no-await-in-loop -- Waits for a wake or the deadline, then checks again.
           revisions = await list();
           continue;
         }
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Waits for a wake or the deadline, then checks again.
         await new Promise<void>((resolve) => {
           const timer = setTimeout(done, Math.min(2000, deadline - Date.now()));
           function done() {
@@ -1126,6 +1130,7 @@ export function createApp(s: HttpServices): Hono {
           wake = done;
           if (notified || c.req.raw.signal.aborted || s.shutdownSignal?.aborted) done();
         });
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Waits for a wake or the deadline, then checks again.
         if (!c.req.raw.signal.aborted && !s.shutdownSignal?.aborted) revisions = await list();
       }
       return c.json({ changed: revisions.length > 0, revisions });

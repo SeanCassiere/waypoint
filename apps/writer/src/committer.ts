@@ -200,6 +200,7 @@ export class WriterCommitter implements Committer {
     if (this.accountError) return "pending";
     const until = Date.now() + timeoutMs;
     while (Date.now() < until) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Waits for a wake or the deadline, then checks again.
       await new Promise<void>((resolve) => {
         const timer = setTimeout(
           () => {
@@ -215,6 +216,7 @@ export class WriterCommitter implements Committer {
         };
         this.waiters.add(done);
       });
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Waits for a wake or the deadline, then checks again.
       result = await state();
       if (result !== "pending") return result;
       if (this.accountError) return "pending";
@@ -234,6 +236,7 @@ export class WriterCommitter implements Committer {
       await this.recoverSyncing();
       do {
         this.rerun = false;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Each pass rereads the queue, until no rerun is asked for.
         const rows = await this.queue.all<Revision>(
           "SELECT * FROM pending_revisions WHERE state='pending' ORDER BY id",
         );
@@ -242,11 +245,14 @@ export class WriterCommitter implements Committer {
           if (
             row.next_attempt_at !== null &&
             row.next_attempt_at > this.now() &&
+            // oxlint-disable-next-line eslint/no-await-in-loop -- Commits queued revisions in order, one at a time.
             !(await this.waypoint.get("SELECT id FROM revisions WHERE id=?", [row.id]))
           )
             continue;
+          // oxlint-disable-next-line eslint/no-await-in-loop -- Commits queued revisions in order, one at a time.
           await this.attempt(row);
         }
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Each pass rereads the queue, until no rerun is asked for.
         if (!this.stopping && !this.accountError) await this.processOther();
       } while (this.rerun && !this.stopping);
     } catch (error) {
@@ -366,6 +372,7 @@ export class WriterCommitter implements Committer {
     // One collection's failure must not hold up every commit behind a cosmetic note; the next
     // pass tries it again.
     for (const id of ids)
+      // oxlint-disable-next-line eslint/no-await-in-loop -- One collection at a time, each under its own lock.
       await this.lock
         .withCollectionLock(id, () => this.refreshSyncing(id))
         .catch((error: unknown) => {
@@ -378,10 +385,12 @@ export class WriterCommitter implements Committer {
       [parentId],
     );
     for (const child of children) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Fails each child, then its children.
       await this.queue.run(
         "UPDATE pending_revisions SET state='failed',error_kind='permanent',last_error='parent_failed',next_attempt_at=NULL WHERE id=?",
         [child.id],
       );
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Fails each child, then its children.
       await this.cascade(child.id);
     }
   }
@@ -445,6 +454,7 @@ export class WriterCommitter implements Committer {
       ]);
       for (const hash of hashes) {
         if (this.stopping) throw new AbortedAttempt("Committer stopping");
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One blob at a time, checking for a stop between them.
         const pending = await this.queue.get<{ size: number }>(
           "SELECT size FROM pending_blobs WHERE hash=?",
           [hash],
@@ -452,6 +462,7 @@ export class WriterCommitter implements Committer {
         if (!pending) continue;
         let size: number;
         try {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- One blob at a time, checking for a stop between them.
           size = (await stat(this.blobs.path(hash))).size;
         } catch (error) {
           if (error instanceof Error && "code" in error && error.code === "ENOENT")
@@ -463,6 +474,7 @@ export class WriterCommitter implements Committer {
           uploaded.set(hash, size);
           continue;
         }
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One blob at a time, checking for a stop between them.
         await this.bucket.putIfAbsent(
           blobKey(hash),
           () => createReadStream(this.blobs.path(hash)),
@@ -475,15 +487,18 @@ export class WriterCommitter implements Committer {
         );
         uploaded.set(hash, size);
         this.lastUploadAt = this.now();
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One blob at a time, checking for a stop between them.
         await this.step("commit_after_blob_upload");
       }
       if (this.stopping) throw new AbortedAttempt("Committer stopping");
       const drRenditions = [];
       for (const rendition of renditions) {
         const output =
+          // oxlint-disable-next-line eslint/no-await-in-loop -- Db runs its statements one at a time anyway.
           (await this.queue.get<{ size: number }>("SELECT size FROM pending_blobs WHERE hash=?", [
             rendition.output_hash,
           ])) ??
+          // oxlint-disable-next-line eslint/no-await-in-loop -- Db runs its statements one at a time anyway.
           (await this.waypoint.get<{ size: number }>("SELECT size FROM blobs WHERE hash=?", [
             rendition.output_hash,
           ]));
@@ -622,6 +637,7 @@ export class WriterCommitter implements Committer {
           // time, abandon and retry with a new snapshot; on the retry, commit without ours.
           const lost: Rendition[] = [];
           for (const rendition of renditions) {
+            // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
             const standing = await tx.get<{ output_hash: string }>(
               "SELECT output_hash FROM renditions WHERE source_hash=? AND renderer=? AND renderer_version=?",
               renditionKey(rendition),
@@ -645,6 +661,7 @@ export class WriterCommitter implements Committer {
             if (!(await tx.get("SELECT hash FROM blobs WHERE hash=?", [hash])))
               throw new CommitValidationError(`Referenced blob has no row: ${hash}`);
           for (const rendition of kept) {
+            // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
             await tx.run(
               "INSERT OR IGNORE INTO renditions (source_hash,renderer,renderer_version,output_hash,output_mime,created_at) VALUES (?,?,?,?,?,?)",
               [
@@ -656,6 +673,7 @@ export class WriterCommitter implements Committer {
                 rendition.created_at,
               ],
             );
+            // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
             const saved = await tx.get<{ output_hash: string }>(
               "SELECT output_hash FROM renditions WHERE source_hash=? AND renderer=? AND renderer_version=?",
               [rendition.source_hash, rendition.renderer, rendition.renderer_version],
@@ -687,10 +705,12 @@ export class WriterCommitter implements Committer {
           )
             throw new CommitValidationError("Revision INSERT OR IGNORE collision");
           for (const [path, entry] of Object.entries(manifest.files)) {
+            // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
             await tx.run(
               "INSERT OR IGNORE INTO revision_files (revision_id,path,blob_hash,mime,size) VALUES (?,?,?,?,?)",
               [row.id, path, entry.hash, entry.mime, entry.size],
             );
+            // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
             const file = await tx.get<{ blob_hash: string }>(
               "SELECT blob_hash FROM revision_files WHERE revision_id=? AND path=?",
               [row.id, path],
@@ -753,7 +773,9 @@ export class WriterCommitter implements Committer {
           [collectionKey(row.collection_id), this.now()],
         );
       for (const hash of uploaded.keys()) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Inside one queue transaction, one blob at a time.
         if (await this.waypoint.get("SELECT 1 FROM blobs WHERE hash=?", [hash])) continue;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Inside one queue transaction, one blob at a time.
         await tx.run(
           "INSERT INTO pending_r2_deletes (key,requested_at) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET next_attempt_at=NULL,last_error=NULL",
           [blobKey(hash), this.now()],
@@ -766,10 +788,12 @@ export class WriterCommitter implements Committer {
     const result: Rendition[] = [];
     for (const source of new Set(sources))
       result.push(
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Db runs its statements one at a time anyway.
         ...(await this.queue.all<Rendition>(
           "SELECT * FROM pending_renditions WHERE source_hash=?",
           [source],
         )),
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Db runs its statements one at a time anyway.
         ...(await this.waypoint.all<Rendition>("SELECT * FROM renditions WHERE source_hash=?", [
           source,
         ])),
@@ -795,6 +819,7 @@ export class WriterCommitter implements Committer {
           await tx.run("DELETE FROM pending_blobs WHERE hash=?", [hash]);
       const losers: Rendition[] = [];
       for (const rendition of committedRenditions) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Inside one queue transaction, one rendition at a time.
         const standing = await this.waypoint.get<{ output_hash: string }>(
           "SELECT output_hash FROM renditions WHERE source_hash=? AND renderer=? AND renderer_version=?",
           renditionKey(rendition),
@@ -802,11 +827,13 @@ export class WriterCommitter implements Committer {
         if (!standing) continue;
         // D90: a queued output that lost its key to another writer's row.
         losers.push(
+          // oxlint-disable-next-line eslint/no-await-in-loop -- Inside one queue transaction, one rendition at a time.
           ...(await tx.all<Rendition>(
             "SELECT * FROM pending_renditions WHERE source_hash=? AND renderer=? AND renderer_version=? AND output_hash<>?",
             [...renditionKey(rendition), standing.output_hash],
           )),
         );
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Inside one queue transaction, one rendition at a time.
         await tx.run(
           "DELETE FROM pending_renditions WHERE source_hash=? AND renderer=? AND renderer_version=?",
           renditionKey(rendition),
@@ -846,6 +873,7 @@ export class WriterCommitter implements Committer {
     const unused: string[] = [];
     if (lost.length === 0) return unused;
     for (const rendition of lost)
+      // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
       await tx.run(
         "DELETE FROM pending_renditions WHERE source_hash=? AND renderer=? AND renderer_version=? AND output_hash=?",
         [...renditionKey(rendition), rendition.output_hash],
@@ -859,10 +887,13 @@ export class WriterCommitter implements Committer {
     for (const hash of new Set(lost.map((rendition) => rendition.output_hash))) {
       if (
         sources.has(hash) ||
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
         (await tx.get("SELECT 1 FROM pending_renditions WHERE output_hash=?", [hash]))
       )
         continue;
+      // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
       await tx.run("DELETE FROM pending_blobs WHERE hash=?", [hash]);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
       if (!(await this.waypoint.get("SELECT 1 FROM blobs WHERE hash=?", [hash]))) unused.push(hash);
     }
     return unused;
@@ -916,13 +947,17 @@ export class WriterCommitter implements Committer {
     for (const rendition of batch) {
       if (this.stopping || this.accountError) return;
       const key = [rendition.source_hash, rendition.renderer, rendition.renderer_version] as const;
+      // oxlint-disable-next-line eslint/no-await-in-loop -- One rendition at a time, checking for a stop between them.
       if (!(await this.waypoint.get("SELECT 1 FROM blobs WHERE hash=?", [rendition.source_hash]))) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One rendition at a time, checking for a stop between them.
         pendingSources ??= await this.pendingSources();
         if (!pendingSources.has(rendition.source_hash))
+          // oxlint-disable-next-line eslint/no-await-in-loop -- One rendition at a time, checking for a stop between them.
           await this.dropRendition(rendition, "source blob is no longer stored");
         continue;
       }
       try {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One rendition at a time, checking for a stop between them.
         const pending = await this.queue.get<{ size: number }>(
           "SELECT size FROM pending_blobs WHERE hash=?",
           [rendition.output_hash],
@@ -931,18 +966,22 @@ export class WriterCommitter implements Committer {
         if (pending) {
           let size: number;
           try {
+            // oxlint-disable-next-line eslint/no-await-in-loop -- One rendition at a time, checking for a stop between them.
             size = (await stat(this.blobs.path(rendition.output_hash))).size;
           } catch (error) {
             if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+              // oxlint-disable-next-line eslint/no-await-in-loop -- One rendition at a time, checking for a stop between them.
               await this.dropRendition(rendition, "output blob missing locally");
               continue;
             }
             throw error;
           }
           if (size !== pending.size) {
+            // oxlint-disable-next-line eslint/no-await-in-loop -- One rendition at a time, checking for a stop between them.
             await this.dropRendition(rendition, "output blob size changed");
             continue;
           }
+          // oxlint-disable-next-line eslint/no-await-in-loop -- One rendition at a time, checking for a stop between them.
           await this.bucket.putIfAbsent(
             blobKey(rendition.output_hash),
             () => createReadStream(this.blobs.path(rendition.output_hash)),
@@ -955,9 +994,11 @@ export class WriterCommitter implements Committer {
           );
           uploaded = size;
           this.lastUploadAt = this.now();
+          // oxlint-disable-next-line eslint/no-await-in-loop -- One rendition at a time, checking for a stop between them.
           await this.step("rendition_after_blob_upload");
         }
         if (this.stopping) return;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One rendition at a time, checking for a stop between them.
         const committed = await this.waypoint.transaction(async (tx) => {
           if (uploaded !== undefined)
             await tx.run("INSERT OR IGNORE INTO blobs (hash,size,uploaded_at) VALUES (?,?,?)", [
@@ -978,13 +1019,16 @@ export class WriterCommitter implements Committer {
         });
         if (!committed) {
           if (uploaded !== undefined)
+            // oxlint-disable-next-line eslint/no-await-in-loop -- One rendition at a time, checking for a stop between them.
             await this.queue.run(
               "INSERT INTO pending_r2_deletes (key,requested_at) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET next_attempt_at=NULL,last_error=NULL",
               [blobKey(rendition.output_hash), this.now()],
             );
           continue;
         }
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One rendition at a time, checking for a stop between them.
         await this.step("rendition_after_rows");
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One rendition at a time, checking for a stop between them.
         await this.queue.transaction(async (tx) => {
           await tx.run(
             "DELETE FROM pending_renditions WHERE source_hash=? AND renderer=? AND renderer_version=? AND output_hash=?",
@@ -1052,19 +1096,23 @@ export class WriterCommitter implements Committer {
       if (this.stopping || this.accountError) break;
       if (row.next_attempt_at !== null && row.next_attempt_at > this.now()) continue;
       try {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One snapshot at a time, checking for a stop between them.
         const collection = await this.waypoint.get<Collection>(
           "SELECT * FROM collections WHERE id=?",
           [row.collection_id],
         );
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One snapshot at a time, checking for a stop between them.
         const tombstone = await this.waypoint.get(
           "SELECT * FROM collection_tombstones WHERE collection_id=?",
           [row.collection_id],
         );
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One snapshot at a time, checking for a stop between them.
         const shareLinks = await this.waypoint.all(
           "SELECT id,token_hash,collection_id,revision_id,label,expires_at,revoked_at,created_at FROM share_links WHERE collection_id=? ORDER BY id",
           [row.collection_id],
         );
         if (collection) {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- One snapshot at a time, checking for a stop between them.
           await this.bucket.put(
             collectionKey(row.collection_id),
             encoded({
@@ -1078,6 +1126,7 @@ export class WriterCommitter implements Committer {
           );
           this.lastUploadAt = this.now();
         }
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One snapshot at a time, checking for a stop between them.
         await this.lock.withCollectionLock(row.collection_id, async () => {
           const current = await this.queue.get<{ requested_at: number }>(
             "SELECT requested_at FROM pending_snapshots WHERE collection_id=?",
@@ -1126,6 +1175,7 @@ export class WriterCommitter implements Committer {
         });
       } catch (error) {
         if (error instanceof SimulatedCrash) throw error;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One snapshot at a time, checking for a stop between them.
         await this.otherFailure(
           "pending_snapshots",
           "collection_id",
@@ -1158,33 +1208,41 @@ export class WriterCommitter implements Committer {
         const referenced = hash
           ? needed.has(hash) || Boolean(this.lock.isBlobInUse?.(hash))
           : false;
-        const hasRow = hash
-          ? Boolean(await this.waypoint.get("SELECT 1 FROM blobs WHERE hash=?", [hash]))
-          : false;
-        const pending = hash
-          ? Boolean(await this.queue.get("SELECT 1 FROM pending_blobs WHERE hash=?", [hash]))
-          : false;
+        const hasRow = Boolean(
+          // oxlint-disable-next-line eslint/no-await-in-loop -- One delete at a time, checking for a stop between them.
+          hash && (await this.waypoint.get("SELECT 1 FROM blobs WHERE hash=?", [hash])),
+        );
+        const pending = Boolean(
+          // oxlint-disable-next-line eslint/no-await-in-loop -- One delete at a time, checking for a stop between them.
+          hash && (await this.queue.get("SELECT 1 FROM pending_blobs WHERE hash=?", [hash])),
+        );
         if (hash && (hasRow || referenced || pending)) {
           if (hasRow && referenced)
+            // oxlint-disable-next-line eslint/no-await-in-loop -- One delete at a time, checking for a stop between them.
             await this.queue.run("DELETE FROM pending_r2_deletes WHERE key=? AND requested_at=?", [
               row.key,
               row.requested_at,
             ]);
           else
+            // oxlint-disable-next-line eslint/no-await-in-loop -- One delete at a time, checking for a stop between them.
             await this.queue.run(
               "UPDATE pending_r2_deletes SET next_attempt_at=? WHERE key=? AND requested_at=?",
               [this.now() + this.delay(), row.key, row.requested_at],
             );
           continue;
         }
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One delete at a time, checking for a stop between them.
         await this.bucket.delete(row.key, this.abortController.signal);
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One delete at a time, checking for a stop between them.
         if (hash) await this.step("gc_after_bucket_delete");
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One delete at a time, checking for a stop between them.
         await this.queue.run("DELETE FROM pending_r2_deletes WHERE key=? AND requested_at=?", [
           row.key,
           row.requested_at,
         ]);
       } catch (error) {
         if (error instanceof SimulatedCrash) throw error;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One delete at a time, checking for a stop between them.
         await this.otherFailure("pending_r2_deletes", "key", row.key, row.requested_at, error);
       }
     }
@@ -1197,16 +1255,19 @@ export class WriterCommitter implements Committer {
       if (this.stopping || this.accountError) break;
       if (row.next_attempt_at !== null && row.next_attempt_at > this.now()) continue;
       try {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One purge at a time, checking for a stop between them.
         const wait = await this.lock.withCollectionLock(row.collection_id, () => this.purge(row));
         // A grace wait is a scheduled retry, not a failure: attempts and
         // last_error stay as they are.
         if (wait)
+          // oxlint-disable-next-line eslint/no-await-in-loop -- One purge at a time, checking for a stop between them.
           await this.queue.run(
             "UPDATE pending_purges SET next_attempt_at=? WHERE collection_id=? AND requested_at=?",
             [wait.waitUntil, row.collection_id, row.requested_at],
           );
       } catch (error) {
         if (error instanceof SimulatedCrash) throw error;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One purge at a time, checking for a stop between them.
         await this.otherFailure(
           "pending_purges",
           "collection_id",
@@ -1273,8 +1334,10 @@ export class WriterCommitter implements Committer {
         // Rerender rows stand alone: their source is already committed, not in a dropped revision.
         if (
           !sources.has(item.source_hash) &&
+          // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
           !(await this.waypoint.get("SELECT 1 FROM blobs WHERE hash=?", [item.source_hash]))
         )
+          // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
           await tx.run(
             "DELETE FROM pending_renditions WHERE source_hash=? AND renderer=? AND renderer_version=?",
             [item.source_hash, item.renderer, item.renderer_version],
@@ -1285,10 +1348,12 @@ export class WriterCommitter implements Committer {
         .map((item) => item.hash)
         .filter((hash) => !sources.has(hash));
       for (const hash of unusedHashes) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
         await tx.run(
           "INSERT INTO pending_r2_deletes (key,requested_at) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET next_attempt_at=NULL,last_error=NULL",
           [blobKey(hash), this.now()],
         );
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
         await tx.run("DELETE FROM pending_blobs WHERE hash=?", [hash]);
       }
       return unusedHashes;
@@ -1327,6 +1392,7 @@ export class WriterCommitter implements Committer {
         [id],
       );
       for (const rev of [...committed, ...queued])
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One bucket delete at a time; the purge retries this step on failure.
         await this.bucket.delete(manifestKey(rev.id), this.abortController.signal);
       await this.bucket.delete(collectionKey(id), this.abortController.signal);
       await this.dropQueuedCollection(id);
@@ -1342,6 +1408,7 @@ export class WriterCommitter implements Committer {
         [id],
       );
       for (const rev of purged)
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Db runs its statements one at a time anyway.
         await this.queue.run("DELETE FROM unpushed WHERE revision_id=?", [rev.id]);
       await this.waypoint.transaction(async (tx) => {
         await tx.run("DELETE FROM collection_syncing WHERE collection_id=?", [id]);
@@ -1368,6 +1435,7 @@ export class WriterCommitter implements Committer {
         if (needed.has(blob.hash)) continue;
         if (this.lock.isBlobInUse?.(blob.hash)) continue;
         try {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- One blob at a time, each crash-safe step done before the next.
           const { mtimeMs } = await stat(this.blobs.path(blob.hash));
           if (this.now() - mtimeMs < 15 * 60_000) {
             youngest = Math.max(youngest ?? mtimeMs, mtimeMs);
@@ -1377,11 +1445,14 @@ export class WriterCommitter implements Committer {
           if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
         }
         if (this.lock.isBlobInUse?.(blob.hash)) continue;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One blob at a time, each crash-safe step done before the next.
         await this.queue.run(
           "INSERT INTO pending_r2_deletes (key,requested_at) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET next_attempt_at=NULL,last_error=NULL",
           [blobKey(blob.hash), this.now()],
         );
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One blob at a time, each crash-safe step done before the next.
         await this.step("gc_after_delete_queued");
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One blob at a time, each crash-safe step done before the next.
         await this.waypoint.transaction(async (tx) => {
           await tx.run("DELETE FROM renditions WHERE source_hash=? OR output_hash=?", [
             blob.hash,
@@ -1389,8 +1460,11 @@ export class WriterCommitter implements Committer {
           ]);
           await tx.run("DELETE FROM blobs WHERE hash=?", [blob.hash]);
         });
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One blob at a time, each crash-safe step done before the next.
         await this.step("gc_after_rows");
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One blob at a time, each crash-safe step done before the next.
         await this.blobs.delete(blob.hash);
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One blob at a time, each crash-safe step done before the next.
         await this.step("purge_mid_gc");
       }
       // mtimeMs is fractional; next_attempt_at is an INTEGER column.

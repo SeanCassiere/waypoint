@@ -136,6 +136,7 @@ export class R2Bucket implements Bucket {
   ): Promise<void> {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Retries, one at a time.
         await this.client.send(
           new PutObjectCommand({
             Bucket: this.name,
@@ -153,6 +154,7 @@ export class R2Bucket implements Bucket {
         const status = statusOf(error);
         if (status === 412) return;
         if (status === 429 && attempt === 0) {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- Retries, one at a time.
           await delay(this.retryDelay(), undefined, { signal: options.signal });
           continue;
         }
@@ -189,6 +191,7 @@ export class R2Bucket implements Bucket {
             for (;;) {
               let timer: ReturnType<typeof setTimeout> | undefined;
               try {
+                // oxlint-disable-next-line eslint/no-await-in-loop -- Reads the stream in order.
                 const next = await Promise.race([
                   iterator.next(),
                   new Promise<never>((_, reject) => {
@@ -247,6 +250,7 @@ export class R2Bucket implements Bucket {
     let token: string | undefined;
     do {
       try {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Pages, each after the last.
         const page = await this.client.send(
           new ListObjectsV2Command({ Bucket: this.name, Prefix: prefix, ContinuationToken: token }),
         );
