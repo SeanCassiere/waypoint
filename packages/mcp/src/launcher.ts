@@ -122,6 +122,7 @@ async function cachedCandidates(dir: string) {
     .filter((item) => item !== undefined)
     .toSorted((a, b) => b.mtime - a.mtime)) {
     const sha = name.slice(0, 64);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Checks cached bundles one at a time, newest first.
     if (await validatedFile(join(dir, name), sha)) result.push({ path: join(dir, name), sha });
   }
   return result;
@@ -153,6 +154,7 @@ async function pruneBundles(dir: string, sha: string) {
       .filter((item) => item.name !== `${sha}.mjs`)
       .toSorted((a, b) => b.mtime - a.mtime)
       .slice(2))
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Removes old bundles one at a time.
       await rm(join(dir, name), { force: true });
   } catch (error) {
     if (!isMissing(error))
@@ -273,6 +275,7 @@ export async function launch(options: LaunchOptions = {}) {
     let module: ServerModule;
     try {
       if (!existsSync(candidate.path)) throw new Error("bundle missing");
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Tries each bundle in turn until one starts.
       const imported: unknown = await import(pathToFileURL(candidate.path).href);
       if (!isServerModule(imported) || imported.LAUNCHER_API !== LAUNCHER_API)
         throw new Error("incompatible LAUNCHER_API");
@@ -282,11 +285,13 @@ export async function launch(options: LaunchOptions = {}) {
         `bundle ${candidate.sha.slice(0, 12)} rejected: ${error instanceof Error ? error.message : String(error)}`,
       );
       if (candidate.temporary)
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Tries each bundle in turn until one starts.
         await rm(dirname(candidate.path), { recursive: true, force: true }).catch(() => {});
       continue;
     }
     log(`using ${candidate.source} bundle ${candidate.sha.slice(0, 12)}`);
     try {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Tries each bundle in turn until one starts.
       await module.startServer({
         launcher: { version: LAUNCHER_API, bundleSha256: candidate.sha, source: candidate.source },
       });
@@ -296,6 +301,7 @@ export async function launch(options: LaunchOptions = {}) {
       throw error;
     } finally {
       if (candidate.temporary)
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Tries each bundle in turn until one starts.
         await rm(dirname(candidate.path), { recursive: true, force: true }).catch(() => {});
     }
   }
