@@ -1,6 +1,8 @@
 /** @jsxImportSource hono/jsx */
 import type { Manifest, ManifestFileEntry, RevisionChanges } from "@waypoint/core";
+import { icon } from "@waypoint/ui";
 import type { Context } from "hono";
+import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 
 import type { HttpServices } from "../../../http.ts";
@@ -12,9 +14,9 @@ import {
   sharingEnabled,
   type ShareView,
 } from "../../../shares.ts";
-import { shellPath } from "../../../viewer-paths.ts";
+import { rawPath, shellPath } from "../../../viewer-paths.ts";
 import { getChrome } from "../../chrome.ts";
-import type { Glyph, TimelineRow } from "../../components.tsx";
+import { captionData, type Glyph, type TimelineRow } from "../../components.tsx";
 import { bytes, ext } from "../../format.ts";
 import { withHealthScope } from "../../health-scope.ts";
 import { HomeBar, Layout, NotFoundBody, type Chrome } from "../../layout.tsx";
@@ -163,6 +165,58 @@ export async function loadCollection(
 export function changesHref(ctx: CollectionContext) {
   return (row: TimelineRow, base: TimelineRow): string =>
     `${shellPath(ctx.collection.public_id, row.public_id, "", true)}changes${row.parent_revision_id === base.id ? "" : `?base=${base.public_id}`}`;
+}
+
+/**
+ * A data file's caption bar under the document frame (the image stage's `.wcap`): name, size,
+ * type, its change against the parent revision, and Download (the stored bytes, `?download`). It
+ * is on every page with a frame and hidden for Markdown and HTML documents; on an in-shell switch
+ * the client refills it from the file's tree row (`data-size`, `data-kind`, its mark) and
+ * hides it again for a document (frame-sync.ts).
+ */
+export function FileCaption(props: {
+  ctx: CollectionContext;
+  path: string;
+  file: { size: number; mime: string };
+  glyph: Glyph | undefined;
+}) {
+  const { ctx, path, file } = props;
+  const data = captionData(file);
+  const n = ctx.revision.display_number ?? "?";
+  const changes = `${shellPath(ctx.collection.public_id, ctx.revision.public_id, "", true)}changes?file=`;
+  const chip =
+    ctx.revision.parent_revision_id && (props.glyph === "~" || props.glyph === "+")
+      ? props.glyph
+      : null;
+  return (
+    <p
+      class="wcap"
+      data-filecap
+      data-n={String(n)}
+      data-changes={ctx.revision.parent_revision_id ? changes : undefined}
+      hidden={!data["data-size"]}
+    >
+      <b data-cap-name>{path.slice(path.lastIndexOf("/") + 1)}</b>
+      <span data-cap-size>{data["data-size"] ?? ""}</span>
+      <span class="ty" data-cap-kind>
+        {data["data-kind"] ?? ""}
+      </span>
+      <span class={`ichg ${chip === "+" ? "a" : "m"}`} data-cap-chg hidden={!chip}>
+        <span data-cap-chg-text>{chip === "+" ? `+ Added in #${n}` : `~ Changed in #${n}`}</span>{" "}
+        <a href={`${changes}${encodeURIComponent(path)}`}>See changes</a>
+      </span>
+      <span class="sp"></span>
+      <a
+        class="btn"
+        href={`${rawPath(ctx.revision.public_id, path)}?download`}
+        download
+        title={path}
+        data-download-raw
+      >
+        {raw(icon("download"))}Download
+      </a>
+    </p>
+  );
 }
 
 export function DownloadCard(props: { path: string; size: number; mime: string; raw: string }) {

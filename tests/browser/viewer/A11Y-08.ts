@@ -1,7 +1,10 @@
 // A11Y-08: the writer's loading line. Busy at once, "Opening <path>…" after 300 ms, and on an
 // in-shell switch the stale document is hidden (data-opening) from that same step until the new
-// one loads, so it can't cover the line. Fast loads and switches never show it; in-document
+// one arrives, so it can't cover the line; one that arrives and streams in shows at once, busy
+// until it loads. Fast loads and switches never show it; in-document
 // links (the frame navigating itself) get none; image and download pages have no wrap.
+import { randomBytes } from "node:crypto";
+
 import type { Page } from "playwright";
 import { z } from "zod";
 
@@ -80,6 +83,10 @@ const loadedPath = (page: Page, path: string) =>
 const STEP_MAX_MS = 900;
 // A valid file name with no break opportunity: the line must wrap it, not run off the screen.
 const LONG = `decisions_${"webhook_idempotency_".repeat(9)}final.md`;
+// Over the CSV renderer's 2 MB limit, so it is served as plain text and streams in. Random cells,
+// so compression can't shrink it into one quick packet.
+const BIG = "data/prompts.csv";
+const BIG_CSV = `id,prompt\n${Array.from({ length: 70_000 }, (_, i) => `${i},${randomBytes(24).toString("base64")}`).join("\n")}\n`;
 
 const scenario: ViewerScenario = {
   name: "A11Y-08: loading line after 300 ms, stale document hidden on slow switches, none when fast",
@@ -93,6 +100,7 @@ const scenario: ViewerScenario = {
         await ctx.writer.write("notes/b.md", "# Notes B\n\nB.\n"),
         await ctx.writer.write("notes/c.md", "# Notes C\n\nC.\n"),
         await ctx.writer.write(LONG, "# Long\n\nL.\n"),
+        await ctx.writer.write(BIG, BIG_CSV),
         await ctx.writer.write("shot.png", new Uint8Array([137, 80, 78, 71]), "image/png"),
         await ctx.writer.write("build.zip", "PK zip", "application/zip"),
       ],
@@ -331,6 +339,61 @@ const scenario: ViewerScenario = {
       assert.deepEqual(await values(page, "opening"), [], "never hidden");
       assert.equal((await state(page)).busy, null);
     }
+
+    // A large file that arrives at once but streams in for seconds (a CSV over the renderer's
+    // 2 MB limit is served as plain text) shows as it streams: the line never appears and the
+    // frame is never hidden, on the first load or a switch; only busy waits for load.
+    const streaming = async (how: "first load" | "switch") => {
+      const { page } = await ctx.newPage(VIEWPORTS.desktop);
+      // No route: intercepted responses arrive whole, and this one must stream.
+      await page.addInitScript(RECORDER);
+      slow = false;
+      if (how === "switch") {
+        await page.goto(`${base}${latest}`);
+        await loadedPath(page, "index.md");
+      }
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Network.enable");
+      await cdp.send("Network.emulateNetworkConditions", {
+        offline: false,
+        latency: 20,
+        downloadThroughput: 1_000_000,
+        uploadThroughput: 1_000_000,
+      });
+      if (how === "switch") await openFile(page, BIG);
+      else await page.goto(`${base}${latest}${BIG}`, { waitUntil: "commit" });
+      // Well past the 300 ms step, while the file is still streaming in.
+      await page.waitForFunction(
+        `(() => { const d = document.querySelector("[data-frame]")?.contentDocument;
+          return d && d.readyState === "loading" && d.body && d.body.textContent.length > 0; })()`,
+      );
+      await page.waitForTimeout(600);
+      const during = await state(page);
+      assert.equal(
+        await json(page, `document.querySelector("[data-frame]").contentDocument.readyState`),
+        "loading",
+        `${how}: still streaming`,
+      );
+      assert.deepEqual(
+        during,
+        { text: "", opening: false, loaded: true, busy: "true", visibility: "visible" },
+        `${how}: the streaming document shows, busy until load`,
+      );
+      await cdp.send("Network.emulateNetworkConditions", {
+        offline: false,
+        latency: 0,
+        downloadThroughput: -1,
+        uploadThroughput: -1,
+      });
+      await loadedPath(page, BIG);
+      await page.waitForFunction(
+        `document.getElementById("main").getAttribute("aria-busy") === null`,
+      );
+      assert.deepEqual(await values(page, "opening"), [], `${how}: never hidden`);
+      assert.deepEqual(await values(page, "text"), [], `${how}: no line`);
+    };
+    await streaming("first load");
+    await streaming("switch");
 
     // Image and download pages have no wrap.
     {

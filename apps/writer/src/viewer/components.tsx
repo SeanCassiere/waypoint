@@ -1,12 +1,19 @@
 /** @jsxImportSource hono/jsx */
-import { isTextMime, type ManifestFileEntry, type RevisionChanges } from "@waypoint/core";
+import {
+  isMarkdown,
+  isTextMime,
+  normalizeMime,
+  type ManifestFileEntry,
+  type RevisionChanges,
+} from "@waypoint/core";
+import { viewKind } from "@waypoint/render";
 import { icon, isStageImage } from "@waypoint/ui";
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 
 import type { Health, HealthItem } from "../health.ts";
 import { shellPath } from "../viewer-paths.ts";
-import { changesTitle, plural } from "./format.ts";
+import { bytes, changesTitle, plural } from "./format.ts";
 import {
   elsewhereModel,
   hereRows,
@@ -550,6 +557,34 @@ export function LineStrip(props: { model: StripModel; showSees?: boolean }) {
 export function isEmbeddable(mime: string): boolean {
   return isTextMime(mime) || mime.startsWith("image/") || mime === "application/pdf";
 }
+/** A data file: shown in the document frame but not a document to read (CSV, JSON, code, plain
+ *  text, PDF, an image the stage doesn't take). Its page has a caption bar with Download, like an
+ *  image's; Markdown and HTML documents keep Download in the More menu. */
+export function isDataFile(mime: string): boolean {
+  if (!isEmbeddable(mime) || isStageImage(mime) || isMarkdown(mime)) return false;
+  try {
+    return normalizeMime(mime) !== "text/html";
+  } catch {
+    return true;
+  }
+}
+/** The caption's type: the text views' own kind chip ("CSV", "JSON", "TypeScript"), else "PDF" or
+ *  the image subtype ("TIFF image"). */
+export function fileKind(mime: string): string {
+  let essence: string;
+  try {
+    essence = normalizeMime(mime);
+  } catch {
+    return mime;
+  }
+  if (essence === "application/pdf") return "PDF";
+  if (essence.startsWith("image/")) return `${essence.slice(6).toUpperCase()} image`;
+  return isTextMime(essence) ? viewKind(essence).label : essence;
+}
+/** What the caption shows for a data file, carried on its tree row so an in-shell switch can fill
+ *  the caption without a request. */
+export const captionData = (file: { size: number; mime: string }): Record<string, string> =>
+  isDataFile(file.mime) ? { "data-size": bytes(file.size), "data-kind": fileKind(file.mime) } : {};
 export type Glyph = "+" | "~" | "·";
 export const glyphClass = (glyph: Glyph): string =>
   glyph === "+" ? "k a" : glyph === "~" ? "k m" : "k";
@@ -602,6 +637,7 @@ export function FileTree(props: TreeOptions) {
         data-file={file.path}
         aria-current={file.path === current ? "page" : undefined}
         data-embed={isEmbeddable(file.mime) && !isStageImage(file.mime) ? undefined : "false"}
+        {...captionData(file)}
         href={shellPath(props.pub, props.rpub, file.path, props.pinned, props.head)}
         title={file.path}
       >

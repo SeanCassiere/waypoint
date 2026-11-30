@@ -36,6 +36,35 @@ function frameNotice(message: string | null, back?: { href: string; label: strin
   refreshStatusLine();
 }
 
+/** Refills a data file's caption bar (FileCaption) for the file now shown, from its tree row, or
+ *  hides it for a document or a file that isn't in this revision. */
+function syncCaption(path: string, row: HTMLAnchorElement | undefined): void {
+  const cap = $("[data-filecap]");
+  if (!cap) return;
+  const size = row?.dataset.size;
+  cap.hidden = !size;
+  if (!size) return;
+  const set = (selector: string, value: string) => {
+    const node = $(selector, cap);
+    if (node) node.textContent = value;
+  };
+  set("[data-cap-name]", path.split("/").at(-1) ?? path);
+  set("[data-cap-size]", size);
+  set("[data-cap-kind]", row.dataset.kind ?? "");
+  $("[data-download-raw]", cap)?.setAttribute("title", path);
+  const chip = $("[data-cap-chg]", cap);
+  if (!chip) return;
+  const mark = row.querySelector(".k")?.classList;
+  const glyph = mark?.contains("a") ? "+" : mark?.contains("m") ? "~" : null;
+  const changes = cap.dataset.changes;
+  chip.hidden = !glyph || changes === undefined;
+  if (chip.hidden) return;
+  chip.className = `ichg ${glyph === "+" ? "a" : "m"}`;
+  const n = cap.dataset.n ?? "?";
+  set("[data-cap-chg-text]", glyph === "+" ? `+ Added in #${n}` : `~ Changed in #${n}`);
+  $("a", chip)?.setAttribute("href", `${changes}${encodeURIComponent(path)}`);
+}
+
 /** A section fragment (`#open-questions`) the bar may keep (RX-09): anything else becomes "". */
 const SECTION_HASH = /^#[\w.~%-]{1,256}$/;
 const sectionHash = (hash: string): string => (SECTION_HASH.test(hash) ? hash : "");
@@ -106,6 +135,7 @@ export function bindFrameSync(): void {
     // A link inside the document can open a file in a collapsed folder.
     revealRow(matched ?? null);
     frameNotice(matched ? null : "This file isn't in this revision.");
+    syncCaption(path, matched);
     const raw = rawPath(revision, path) + search + hash;
     for (const link of $$("[data-open-raw],[data-download]", HTMLAnchorElement)) link.href = raw;
     // "Download runbook.md" saves the original bytes (RX-06), never the file's HTML rendition.
