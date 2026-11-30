@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.1](https://github.com/SeanCassiere/waypoint/compare/v0.10.0...v0.10.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **deps:** bump hono, the S3 client and the lint/test tooling ([#189](https://github.com/SeanCassiere/waypoint/issues/189)) ([25aadf3](https://github.com/SeanCassiere/waypoint/commit/25aadf3ebe6278343055c6bba7e4cb1b8d3ea483))
+* **deps:** bump node from `5df7998` to `0042e17` in /apps/writer in the docker group ([#184](https://github.com/SeanCassiere/waypoint/issues/184)) ([7ae41e9](https://github.com/SeanCassiere/waypoint/commit/7ae41e97b545532820cde03d714d4d1024155660))
+
 ## [0.10.0](https://github.com/SeanCassiere/waypoint/compare/v0.9.3...v0.10.0) (2026-11-30)
 
 
