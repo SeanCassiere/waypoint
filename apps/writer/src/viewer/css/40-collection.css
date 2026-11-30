@@ -543,9 +543,10 @@
   background: var(--paper);
   min-height: 0;
 }
-/* A11Y-08: the loading line sits behind the frame, transparent until it loads, where the
-   document's first line will appear. From the 300 ms step until load, data-opening hides the
-   frame in one step, so a stale document can't cover the line on in-shell switches. */
+/* A11Y-08: the loading line sits behind the frame, transparent until the new document arrives,
+   where its first line will appear. From the 300 ms step until then, data-opening hides the frame
+   in one step, so a stale document can't cover the line on in-shell switches. A document that has
+   arrived shows at once, even while a large one is still streaming in (loading-line.ts). */
 .docwrap {
   position: relative;
   flex: 1;
