@@ -45,9 +45,12 @@ const scenario: ViewerScenario = {
       "drain.sh",
     );
 
-    const download = page.locator("[data-download-raw]");
+    // The More menu's item and the data file caption's button save the same original bytes.
+    const download = page.locator("#more-menu [data-download-raw]");
+    const captioned = page.locator("[data-filecap] [data-download-raw]");
     const href = String(await download.getAttribute("href"));
     assert.ok(href.endsWith(`/raw/r/${pub}/drain.sh?download`), `Download file: ${href}`);
+    assert.equal(await captioned.getAttribute("href"), href, "the caption's Download");
     const saved = await page.request.get(new URL(href, base).href);
     assert.equal(saved.status(), 200);
     assert.match(saved.headers()["content-disposition"] ?? "", /^attachment/);
@@ -62,6 +65,7 @@ const scenario: ViewerScenario = {
     assert.equal(await table.evaluate(`document.querySelectorAll("table.csv").length`), 1);
     const next = String(await download.getAttribute("href"));
     assert.ok(next.endsWith(`/raw/r/${pub}/results.csv?download`), `after a switch: ${next}`);
+    assert.equal(await captioned.getAttribute("href"), next, "the caption follows the switch");
 
     const source = await page.request.get(`${base}/raw/r/${pub}/drain.sh?source`);
     assert.equal(await source.text(), DRAIN_SCRIPT, "?source is the script text");

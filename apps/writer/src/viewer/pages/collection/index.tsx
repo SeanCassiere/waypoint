@@ -24,6 +24,7 @@ import {
   glyphsAgainst,
   loadCollection,
   DownloadCard,
+  FileCaption,
   ShellRoot,
   documentSearch,
   notFound,
@@ -237,12 +238,15 @@ export async function collectionPage(
                 glyph={glyphs.get(path)}
               />
             ) : isEmbeddable(file.mime) ? (
-              <div class="docwrap" data-docwrap>
-                <div class="loading">
-                  <p role="status" data-loading />
+              <>
+                <div class="docwrap" data-docwrap>
+                  <div class="loading">
+                    <p role="status" data-loading />
+                  </div>
+                  <iframe class="frame" title={path} data-frame src={raw} />
                 </div>
-                <iframe class="frame" title={path} data-frame src={raw} />
-              </div>
+                <FileCaption ctx={ctx} path={path} file={file} glyph={glyphs.get(path)} />
+              </>
             ) : (
               <DownloadCard path={path} size={file.size} mime={file.mime} raw={raw} />
             )}

@@ -23,7 +23,8 @@
   /* panelCss hides the panel and makes the shell a block; the page owns its height. */
   .bar,
   .tabbar,
-  .status1 {
+  .status1,
+  [data-filecap] {
     display: none !important;
   }
   .shell {
