@@ -135,17 +135,20 @@ async function insertSnapshot(
 async function insertManifest(tx: DbHandle, item: DrManifest): Promise<number> {
   const rev = item.revision;
   for (const file of Object.values(item.files))
+    // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
     await tx.run("INSERT OR IGNORE INTO blobs (hash,size,uploaded_at) VALUES (?,?,?)", [
       file.hash,
       file.size,
       rev.created_at,
     ]);
   for (const rendition of item.renditions) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
     await tx.run("INSERT OR IGNORE INTO blobs (hash,size,uploaded_at) VALUES (?,?,?)", [
       rendition.output_hash,
       rendition.output_size ?? 0,
       rendition.created_at,
     ]);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
     await tx.run(
       "INSERT OR IGNORE INTO renditions (source_hash,renderer,renderer_version,output_hash,output_mime,created_at) VALUES (?,?,?,?,?,?)",
       [
@@ -172,6 +175,7 @@ async function insertManifest(tx: DbHandle, item: DrManifest): Promise<number> {
     ],
   );
   for (const [path, file] of Object.entries(item.files))
+    // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
     await tx.run(
       "INSERT OR IGNORE INTO revision_files (revision_id,path,blob_hash,mime,size) VALUES (?,?,?,?,?)",
       [rev.id, path, file.hash, file.mime, file.size],
@@ -199,15 +203,18 @@ export async function restore(
     const ready = batch;
     batch = [];
     await waypoint.transaction(async (tx) => {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
       for (const row of ready) collections += await insertSnapshot(tx, row, mode);
     });
   };
   for await (const page of bucket.listPages("collections/"))
     for (const key of page) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- One object at a time, batched into transactions of 100; restore runs rarely.
       const row = await validSnapshot(bucket, key);
       collectionIds.add(row.collection.id);
       shareLinks.push(...(row.share_links ?? []));
       batch.push(row);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- One object at a time, batched into transactions of 100; restore runs rarely.
       if (batch.length >= 100) await flushSnapshots();
     }
   await flushSnapshots();
@@ -220,6 +227,7 @@ export async function restore(
     const ready = manifestBatch;
     manifestBatch = [];
     await waypoint.transaction(async (tx) => {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
       for (const item of ready) revisions += await insertManifest(tx, item);
     });
   };
@@ -230,6 +238,7 @@ export async function restore(
     if (rev.parent_revision_id && !valid.has(rev.parent_revision_id)) return false;
     const outputs = [];
     for (const rendition of item.renditions) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- One bucket request at a time; restore runs rarely.
       if (await bucket.head(`blobs/sha256/${rendition.output_hash.slice(7)}`))
         outputs.push(rendition);
       else console.warn(`Restore skipped missing rendition output ${rendition.output_hash}`);
@@ -241,12 +250,15 @@ export async function restore(
   };
   for await (const page of bucket.listPages("manifests/"))
     for (const key of page) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- In listing order: a revision waits for its parent.
       const item = await validManifest(bucket, key);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- In listing order: a revision waits for its parent.
       if (!(await consume(item))) deferred.push(item);
     }
   let unresolved = deferred;
   while (unresolved.length) {
     const next: DrManifest[] = [];
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Each round retries what the last one deferred, until nothing resolves.
     for (const item of unresolved) if (!(await consume(item))) next.push(item);
     if (next.length === unresolved.length) {
       ignored += next.length;
@@ -259,12 +271,14 @@ export async function restore(
     for (const link of shareLinks) {
       if (
         link.revision_id &&
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
         !(await tx.get("SELECT 1 FROM revisions WHERE id=? AND collection_id=?", [
           link.revision_id,
           link.collection_id,
         ]))
       )
         continue;
+      // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
       await tx.run(
         "INSERT OR IGNORE INTO share_links (id,token_hash,collection_id,revision_id,label,expires_at,revoked_at,created_at) VALUES (?,?,?,?,?,?,?,?)",
         [
@@ -279,6 +293,7 @@ export async function restore(
         ],
       );
       if (mode === "merge" && link.revoked_at !== null)
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
         await tx.run("UPDATE share_links SET revoked_at=COALESCE(revoked_at,?) WHERE id=?", [
           link.revoked_at,
           link.id,
@@ -287,6 +302,7 @@ export async function restore(
       // final (D48), so it is the latest of all: null on either side wins. Revocation above is
       // unaffected.
       if (mode === "merge")
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One transaction; its statements run in order.
         await (link.expires_at === null
           ? tx.run("UPDATE share_links SET expires_at=NULL WHERE id=?", [link.id])
           : tx.run(

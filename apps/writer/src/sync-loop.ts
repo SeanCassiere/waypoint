@@ -179,6 +179,7 @@ export class SyncLoop {
     while (this.waiting.length && !this.stopping) {
       const batch = this.waiting.splice(0);
       try {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One push at a time; waiters that arrive meanwhile join the next.
         await this.pushOnce();
         for (const waiter of batch) waiter.resolve();
       } catch (error) {
@@ -200,6 +201,7 @@ export class SyncLoop {
     const collections = new Map<string, string>();
     if (this.waypoint)
       for (const row of rows) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Db runs its statements one at a time anyway.
         const rev = await this.waypoint.get<{ collection_id: string }>(
           "SELECT collection_id FROM revisions WHERE id=?",
           [row.revision_id],
@@ -227,6 +229,7 @@ export class SyncLoop {
       );
       if (this.waypoint)
         for (const row of rows) {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- Db runs its statements one at a time anyway.
           const revision = await this.waypoint.get<{ collection_id: string }>(
             "SELECT collection_id FROM revisions WHERE id=?",
             [row.revision_id],
@@ -236,6 +239,7 @@ export class SyncLoop {
             !revision ||
             !collectionId ||
             revision.collection_id !== collectionId ||
+            // oxlint-disable-next-line eslint/no-await-in-loop -- Db runs its statements one at a time anyway.
             !(await this.waypoint.get("SELECT id FROM collections WHERE id=?", [collectionId]))
           ) {
             this.blocked = true;

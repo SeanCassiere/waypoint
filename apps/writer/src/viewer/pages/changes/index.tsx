@@ -179,6 +179,7 @@ export async function changesPage(
         : Math.min(window.limit, unitCount(diff.ops));
     texts.set(
       file.path,
+      // oxlint-disable-next-line eslint/no-await-in-loop -- One file at a time, so a page doesn't render every diff at once.
       await textBody({
         ctx,
         file,

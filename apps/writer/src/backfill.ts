@@ -413,12 +413,14 @@ export class RerenderBackfill {
         // Everything a wake could signal is looked at below.
         this.wokenEarly = false;
         try {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- One step at a time, until stopped.
           await this.step();
         } catch (error) {
           if (error instanceof Stopped) throw error;
           console.error(
             `Rerender backfill error: ${error instanceof Error ? error.message : String(error)}`,
           );
+          // oxlint-disable-next-line eslint/no-await-in-loop -- Pauses after an error before the next step.
           await this.sleep(ERROR_PAUSE_MS);
         }
       }

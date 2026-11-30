@@ -252,16 +252,16 @@ export async function surveyStale(
   };
   for (let after = "", more = true; more;) {
     checkAborted();
-    const page =
-      scoped === undefined
-        ? await waypoint.all<{ id: string; collection_id: string }>(
-            "SELECT id, collection_id FROM revisions WHERE id > ? ORDER BY id LIMIT ?",
-            [after, REVISION_PAGE],
-          )
-        : await waypoint.all<{ id: string; collection_id: string }>(
-            "SELECT id, collection_id FROM revisions WHERE collection_id=? AND id > ? ORDER BY id LIMIT ?",
-            [scoped, after, REVISION_PAGE],
-          );
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Pages, each after the last.
+    const page = await (scoped === undefined
+      ? waypoint.all<{ id: string; collection_id: string }>(
+          "SELECT id, collection_id FROM revisions WHERE id > ? ORDER BY id LIMIT ?",
+          [after, REVISION_PAGE],
+        )
+      : waypoint.all<{ id: string; collection_id: string }>(
+          "SELECT id, collection_id FROM revisions WHERE collection_id=? AND id > ? ORDER BY id LIMIT ?",
+          [scoped, after, REVISION_PAGE],
+        ));
     for (const row of page)
       if (noteRevision(row.id, row.collection_id, true))
         committed.push([row.id, row.collection_id]);
@@ -286,6 +286,7 @@ export async function surveyStale(
   };
   for (let after = "", more = true; more;) {
     checkAborted();
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Pages, each after the last.
     const page = await pendingPage(after, REVISION_PAGE, false);
     for (const row of page) noteRevision(row.id, row.collection_id, false);
     more = page.length === REVISION_PAGE;
@@ -360,6 +361,7 @@ export async function surveyStale(
   await inSeries(committed, async ([revisionId, collectionId]) => {
     for (let after = "", more = true; more;) {
       checkAborted();
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Pages, each after the last.
       const page = await waypoint.all<{
         path: string;
         blob_hash: string;
@@ -377,6 +379,7 @@ export async function surveyStale(
   });
   for (let after = "", more = true; more;) {
     checkAborted();
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Pages, each after the last.
     const page = await pendingPage(after, MANIFEST_PAGE, true);
     for (const row of page)
       if (inScope(row.collection_id))
