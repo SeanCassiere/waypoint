@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.10.0](https://github.com/SeanCassiere/waypoint/compare/v0.9.3...v0.10.0) (2026-11-30)
+
+
+### Features
+
+* **viewer:** data files get a Download button, and large files stop flashing "Opening…" ([#176](https://github.com/SeanCassiere/waypoint/issues/176)) ([a26933d](https://github.com/SeanCassiere/waypoint/commit/a26933d748eb30cb85d8f1f14ed1375622ca3a4f))
+
+
+### Bug Fixes
+
+* **viewer:** long diffs and file trees no longer scroll the page out of the app shell ([#175](https://github.com/SeanCassiere/waypoint/issues/175)) ([5e975da](https://github.com/SeanCassiere/waypoint/commit/5e975dac0f8227817a6bc117ea1f224553d0bfa5))
+
 ## [0.9.3](https://github.com/SeanCassiere/waypoint/compare/v0.9.2...v0.9.3) (2026-11-28)
 
 
