@@ -331,6 +331,7 @@ export class WaypointClient {
         const options = typeof init === "function" ? init() : init;
         const headers = new Headers(options.headers);
         headers.set("X-Waypoint-Client", this.clientLabel());
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Retries, one at a time.
         response = await this.fetcher(this.url(path), { ...options, headers, signal: combined });
       } catch (error) {
         abortIfNeeded(signal);
@@ -339,6 +340,7 @@ export class WaypointClient {
             `Network request failed after retries: ${error instanceof Error ? error.message : String(error)}`,
             { cause: error },
           );
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Retries, one at a time.
         await sleep(Math.min(this.backoff(attempt++), Math.max(0, deadline - Date.now())), signal);
         continue;
       }
@@ -347,11 +349,14 @@ export class WaypointClient {
         response.status === 408 || response.status === 429 || response.status >= 500;
       if (retryable && Date.now() < deadline && attempt < 10) {
         const wait = retryAfter(response.headers.get("retry-after")) ?? this.backoff(attempt);
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Retries, one at a time.
         await response.body?.cancel();
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Retries, one at a time.
         await sleep(Math.min(wait, Math.max(0, deadline - Date.now())), signal);
         attempt++;
         continue;
       }
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Reads the response that ends the loop.
       const raw = (await response.text()).slice(0, 4096);
       let body: unknown;
       try {
@@ -483,6 +488,7 @@ export class WaypointClient {
     for (const hash of z.array(z.string()).parse(checked.missing)) {
       const file = unique.get(hash);
       if (!file) throw new Error(`Writer requested an unknown hash: ${hash}`);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- One blob at a time, so a large revision doesn't open every file at once.
       await this.request(
         `/api/blobs/${encodeURIComponent(hash)}`,
         () => ({
@@ -557,6 +563,7 @@ export class WaypointClient {
     };
     for (let attempt = 0; attempt < 4; attempt++) {
       try {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Retries, one at a time.
         return await this.write("/api/collections", body, ids, signal);
       } catch (error) {
         if (
@@ -673,6 +680,7 @@ export class WaypointClient {
       };
       for (let attempt = 0; attempt < 4; attempt++) {
         try {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- Retries, one at a time.
           return await this.write(
             `/api/collections/${input.collection_id}/revisions`,
             body,
@@ -841,6 +849,7 @@ export class WaypointClient {
     let truncated = false;
     while (true) {
       abortIfNeeded(signal);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Reads the stream in order.
       const next = await reader.read();
       if (next.done) break;
       const chunk: unknown = next.value;
@@ -848,6 +857,7 @@ export class WaypointClient {
       if (total + chunk.length > max) {
         chunks.push(chunk.slice(0, max - total));
         truncated = true;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Reads the stream in order.
         await reader.cancel();
         break;
       }

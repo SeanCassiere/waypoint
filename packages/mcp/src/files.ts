@@ -95,6 +95,7 @@ export async function walkSourceDir(
       if (entry.name.startsWith(".") || entry.name === "node_modules" || entry.isSymbolicLink())
         continue;
       if (source.exclude?.some((pattern) => globMatch(pattern, path))) continue;
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Walks the tree depth first, in order.
       if (entry.isDirectory()) await visit(full);
       else if (entry.isFile()) {
         let normalized: string;
@@ -168,6 +169,7 @@ export async function prepareFiles(
       const sourcePath = file.source_path ?? "";
       if (!isAbsolute(sourcePath))
         throw new WaypointError("validation_failed", `source_path must be absolute: ${path}`);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Sizes each file in turn, stopping at the first that breaks a limit.
       const stat = await lstat(sourcePath);
       if (!stat.isFile() || stat.isSymbolicLink())
         throw new WaypointError(
@@ -196,10 +198,12 @@ export async function prepareFiles(
     const { size, bytes } = sized.get(path)!;
     let hash: string;
     if (bytes !== undefined) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Hashes one file at a time, checking for an abort between them.
       hash = await hashBytes(bytes);
     } else {
       const sourcePath = file.source_path ?? "";
       const digest = createHash("sha256");
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Hashes one file at a time, checking for an abort between them.
       for await (const chunk of createReadStream(sourcePath)) {
         checkAbort(signal);
         const data: unknown = chunk;
