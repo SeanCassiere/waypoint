@@ -1,4 +1,4 @@
-FROM node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS base
+FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS base
 # Node 25+ no longer ships corepack: install it pinned, and it provides the pnpm that package.json's
 # packageManager pins.
 RUN npm install -g --no-audit --no-fund corepack@0.36.0 && corepack enable
@@ -31,7 +31,7 @@ COPY scripts/inlined-packages.json ./scripts/
 RUN pnpm exec turbo run build --filter=@waypoint/writer --filter=@waypoint/mcp --cache=local:,remote: \
     && pnpm --filter @waypoint/writer deploy --prod --legacy /out
 
-FROM node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9
+FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c
 RUN apt-get update && apt-get install -y --no-install-recommends tini \
     && rm -rf /var/lib/apt/lists/*
 # The base image's `node` user is uid/gid 1000, which must own the bind-mounted data dir.
