@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.2](https://github.com/SeanCassiere/waypoint/compare/v0.10.1...v0.10.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **deps:** bump tailscale/tailscale from v1.104.7 to v1.106.4 in /deploy in the compose group ([#191](https://github.com/SeanCassiere/waypoint/issues/191)) ([79f0f6f](https://github.com/SeanCassiere/waypoint/commit/79f0f6f11435c065ff13581f582d7877fe567f96))
+* **deps:** bump the S3 client, the Node image, tsdown and the lint/test tooling ([#196](https://github.com/SeanCassiere/waypoint/issues/196)) ([7936607](https://github.com/SeanCassiere/waypoint/commit/7936607aee840cb056231d77f3ba9c085350ddfe))
+
 ## [0.10.1](https://github.com/SeanCassiere/waypoint/compare/v0.10.0...v0.10.1) (2026-11-30)
 
 
