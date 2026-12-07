@@ -151,6 +151,7 @@ export async function changesPage(
   const diffs = new Map<string, FileDiff>();
   for (const file of changed)
     if (rendered.has(file.path) && file.status !== "removed")
+      // oxlint-disable-next-line eslint/no-await-in-loop -- One file at a time, so a page doesn't render every diff at once.
       diffs.set(file.path, await extras.fileDiff(file, view === "source" ? "lines" : "blocks"));
   // Each card shows a window of its blocks or lines, drawn from a page-wide budget; a file with
   // nothing left in the budget shows a "Show diff" link like the files past RENDER_FIRST.

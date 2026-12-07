@@ -652,12 +652,14 @@ export class WriterCommitter implements Committer {
           ]);
           for (const [hash, size] of uploaded)
             if (referenced.has(hash))
+              // oxlint-disable-next-line eslint/no-await-in-loop -- Statements in a transaction run one at a time.
               await tx.run("INSERT OR IGNORE INTO blobs (hash,size,uploaded_at) VALUES (?,?,?)", [
                 hash,
                 size,
                 this.now(),
               ]);
           for (const hash of referenced)
+            // oxlint-disable-next-line eslint/no-await-in-loop -- Statements in a transaction run one at a time.
             if (!(await tx.get("SELECT hash FROM blobs WHERE hash=?", [hash])))
               throw new CommitValidationError(`Referenced blob has no row: ${hash}`);
           for (const rendition of kept) {
@@ -815,7 +817,9 @@ export class WriterCommitter implements Committer {
       await tx.run("DELETE FROM pending_revisions WHERE id=?", [row.id]);
       await tx.run("DELETE FROM pending_collections WHERE id=?", [row.collection_id]);
       for (const hash of hashes)
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Statements in a transaction run one at a time.
         if (await this.waypoint.get("SELECT hash FROM blobs WHERE hash=?", [hash]))
+          // oxlint-disable-next-line eslint/no-await-in-loop -- Statements in a transaction run one at a time.
           await tx.run("DELETE FROM pending_blobs WHERE hash=?", [hash]);
       const losers: Rendition[] = [];
       for (const rendition of committedRenditions) {
@@ -905,9 +909,12 @@ export class WriterCommitter implements Committer {
       for (const hash of hashes)
         if (
           !this.lock.isBlobInUse?.(hash) &&
+          // oxlint-disable-next-line eslint/no-await-in-loop -- Checks each blob is still unused just before deleting it, one at a time.
           !(await this.queue.get("SELECT 1 FROM pending_blobs WHERE hash=?", [hash])) &&
+          // oxlint-disable-next-line eslint/no-await-in-loop -- Checks each blob is still unused just before deleting it, one at a time.
           !(await this.waypoint.get("SELECT 1 FROM blobs WHERE hash=?", [hash]))
         )
+          // oxlint-disable-next-line eslint/no-await-in-loop -- Checks each blob is still unused just before deleting it, one at a time.
           await this.blobs.delete(hash);
     };
     if (this.lock.withGcExclusive) await this.lock.withGcExclusive(remove);
@@ -1362,8 +1369,10 @@ export class WriterCommitter implements Committer {
       for (const hash of unused)
         if (
           !this.lock.isBlobInUse?.(hash) &&
+          // oxlint-disable-next-line eslint/no-await-in-loop -- Checks each blob is still unused just before deleting it, one at a time.
           !(await this.waypoint.get("SELECT hash FROM blobs WHERE hash=?", [hash]))
         )
+          // oxlint-disable-next-line eslint/no-await-in-loop -- Checks each blob is still unused just before deleting it, one at a time.
           await this.blobs.delete(hash);
     };
     if (this.lock.withGcExclusive) await this.lock.withGcExclusive(remove);

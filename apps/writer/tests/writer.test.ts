@@ -928,9 +928,11 @@ describe("reviewer regressions", () => {
       ingest.add(b.collection_id, { revision_id: id, files: [file] }),
     ).rejects.toMatchObject({ code: "revision_conflict" });
     const raceId = mintRevisionId({ now: Date.now() });
+    const raceA = await stored("race-a");
+    const raceB = await stored("race-b");
     const results = await Promise.allSettled([
-      ingest.add(a.collection_id, { revision_id: raceId, files: [await stored("race-a")] }),
-      ingest.add(b.collection_id, { revision_id: raceId, files: [await stored("race-b")] }),
+      ingest.add(a.collection_id, { revision_id: raceId, files: [raceA] }),
+      ingest.add(b.collection_id, { revision_id: raceId, files: [raceB] }),
     ]);
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     expect(results.filter((result) => result.status === "rejected")).toMatchObject([

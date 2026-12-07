@@ -429,6 +429,7 @@ export function createApp(s: HttpServices): Hono {
     )
       throw new WaypointError("validation_failed", "hashes must be content hashes");
     const missing: string[] = [];
+    // oxlint-disable-next-line eslint/no-await-in-loop -- One hash at a time, so a long list doesn't open many files at once.
     for (const hash of body.hashes) if (!(await s.blobs.has(hash))) missing.push(hash);
     return c.json({ missing });
   });
@@ -605,9 +606,10 @@ export function createApp(s: HttpServices): Hono {
     try {
       await ensureBlob(file.hash);
     } catch (error) {
-      if (
-        !(isWaypointError(error) && (error.code === "not_found" || error.code === "blob_missing"))
-      )
+      if (!(
+        isWaypointError(error) &&
+        (error.code === "not_found" || error.code === "blob_missing")
+      ))
         throw error;
       return c.json({
         ...detail,

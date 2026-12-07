@@ -74,6 +74,7 @@ export class BlobStore {
   async sweepTemps(): Promise<void> {
     await mkdir(this.dataDir, { recursive: true, mode: 0o700 });
     for (const name of await readdir(this.dataDir))
+      // oxlint-disable-next-line eslint/no-await-in-loop -- A startup sweep of leftover temp files, one at a time.
       if (name.startsWith(".blob-")) await unlink(join(this.dataDir, name));
   }
   async delete(hash: string): Promise<void> {
