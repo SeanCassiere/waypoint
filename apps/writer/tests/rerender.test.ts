@@ -524,6 +524,8 @@ describe("rerender", () => {
     expect(html).toContain('"waypoint:location"');
   });
 
+  // 120 renditions through three committer passes: 1–3.5 s on CI's runners while the other
+  // packages' tests run beside it, and over Vitest's 5 s default on #190.
   it("commits a rerender backlog in batches so new revisions don't wait behind it", async () => {
     await seed();
     const total = RENDITIONS_PER_PASS * 2 + 20;
@@ -554,7 +556,7 @@ describe("rerender", () => {
     // Committed right after the first batch, not after the whole backlog.
     expect(committedAfter).toBeDefined();
     expect(committedAfter!).toBeLessThanOrEqual(RENDITIONS_PER_PASS + 1);
-  });
+  }, 30_000);
 
   it("keeps standalone rerender rows when a queued revision or collection is dropped", async () => {
     await seed();

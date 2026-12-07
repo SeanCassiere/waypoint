@@ -29,10 +29,10 @@
   "devDependencies": {
     "@hono/node-server": "^2.1.11",
     "@types/node": "^26.6.11",
-    "oxfmt": "^0.80.0",
-    "oxlint": "^1.95.0",
+    "oxfmt": "^0.81.0",
+    "oxlint": "^1.96.0",
     "oxlint-tsgolint": "^7.0.2009",
-    "playwright": "^1.65.1",
+    "playwright": "^1.65.2",
     "tsx": "^4.23.15",
     "turbo": "2.11.13",
     "typescript": "^7.0.2",

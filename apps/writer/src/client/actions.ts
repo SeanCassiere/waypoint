@@ -122,6 +122,7 @@ async function retry(element: HTMLElement): Promise<void> {
   try {
     for (const id of ids)
       try {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One at a time: retrying a root also retries its descendants.
         await api(`/api/queue/${encodeURIComponent(id)}/retry`, "POST");
       } catch (error) {
         // A descendant retried with its root is no longer failed; that's fine.
