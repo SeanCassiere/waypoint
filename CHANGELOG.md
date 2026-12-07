@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.3](https://github.com/SeanCassiere/waypoint/compare/v0.10.2...v0.10.3) (2026-12-07)
+
+
+### Bug Fixes
+
+* **deps:** bump cross-spawn from 7.0.6 to 7.1.2 ([#197](https://github.com/SeanCassiere/waypoint/issues/197)) ([4b94dec](https://github.com/SeanCassiere/waypoint/commit/4b94dec73ded75250d8a1e80b99f7cb2b9ac8d9d))
+
 ## [0.10.2](https://github.com/SeanCassiere/waypoint/compare/v0.10.1...v0.10.2) (2026-12-07)
 
 
