@@ -127,19 +127,23 @@ function steady(before: z.infer<typeof layout>, after: z.infer<typeof layout>, w
   );
   assert.equal(after.holes, 0, `${what}: no hidden row takes space`);
 }
-async function openWithShare(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Share", exact: true }).click();
+async function openShare(page: Page, via: "button" | "key"): Promise<void> {
+  // The shortcut focuses the target synchronously. The checklist folds on the later toggle
+  // event, so focus alone doesn't mean the phone layout is ready to inspect.
+  await page.evaluate(`(() => {
+    const dialog = document.querySelector("#share");
+    dialog.addEventListener("toggle", function opened(event) {
+      if (event.newState !== "open") return;
+      dialog.removeEventListener("toggle", opened);
+      window.ow03Opened = true;
+    });
+    window.ow03Opened = false;
+  })()`);
+  if (via === "key") await page.locator("body").press("s");
+  else await page.getByRole("button", { name: "Share", exact: true }).click();
   await page.locator("#share").waitFor({ state: "visible" });
-  // Focus moves to the checked target on the dialog's toggle event.
   await page.waitForFunction(
-    `document.activeElement?.matches("#share input[name=target]:checked")`,
-  );
-}
-async function openWithKey(page: Page): Promise<void> {
-  await page.locator("body").press("s");
-  await page.locator("#share").waitFor({ state: "visible" });
-  await page.waitForFunction(
-    `document.activeElement?.matches("#share input[name=target]:checked")`,
+    `window.ow03Opened && document.activeElement?.matches("#share input[name=target]:checked")`,
   );
 }
 async function cancel(page: Page): Promise<void> {
@@ -174,7 +178,7 @@ const scenario: ViewerScenario = {
 
     // From failed #6: Only is disabled, Latest is checked and focused, Preview opens the Latest URL.
     await page.goto(await revision(page, 6));
-    await openWithShare(page);
+    await openShare(page, "button");
     let now = await dialogState(page);
     assert.equal(now.onlyDisabled, true);
     assert.equal(now.latest, true);
@@ -192,7 +196,7 @@ const scenario: ViewerScenario = {
     // what Only #7 publishes; choosing Latest swaps in its rows and Never adds "No expiry" before
     // the closing row, while the controls above stay put and the footer stays at the bottom.
     await page.goto(postgres);
-    await openWithShare(page);
+    await openShare(page, "button");
     now = await dialogState(page);
     assert.equal(now.only, true);
     assert.equal(now.focused, "only");
@@ -246,7 +250,7 @@ const scenario: ViewerScenario = {
     // Cancel resets: Only, 7 days, no label, focus on Only; the same through the s key.
     await page.locator('#share input[name="label"]').fill("x");
     await cancel(page);
-    await openWithShare(page);
+    await openShare(page, "button");
     now = await dialogState(page);
     assert.deepEqual([now.only, now.focused, now.week, now.label], [true, "only", true, ""]);
     assert.equal(now.href, now.dataPinned);
@@ -254,14 +258,14 @@ const scenario: ViewerScenario = {
     await page.locator("#share .expiry label", { hasText: "Never" }).click();
     await page.locator('#share input[name="label"]').fill("x");
     await cancel(page);
-    await openWithKey(page);
+    await openShare(page, "key");
     now = await dialogState(page);
     assert.deepEqual([now.only, now.focused, now.week, now.label], [true, "only", true, ""]);
     await cancel(page);
 
     // Webhook (all synced): creating a link focuses Copy.
     await page.goto(webhook);
-    await openWithShare(page);
+    await openShare(page, "button");
     assert.equal(
       (await page.locator('#share [data-track="latest"] .tnote').textContent())?.trim(),
       "Latest: shows the newest revision, now #3.",
@@ -278,7 +282,7 @@ const scenario: ViewerScenario = {
     // Phones fold the checklist per open, unless the shown track warns; never on a switch.
     const phone = await ctx.newPage({ ...VIEWPORTS.phone, mobile: true });
     await phone.page.goto(await revision(phone.page, 5));
-    await openWithKey(phone.page);
+    await openShare(phone.page, "key");
     now = await dialogState(phone.page);
     assert.equal(now.only, true);
     assert.equal(await phone.page.locator('#share [data-track="latest"][data-warn]').count(), 1);
@@ -292,7 +296,7 @@ const scenario: ViewerScenario = {
     fits(now, "#5 Latest");
     await cancel(phone.page);
     await phone.page.goto(postgres);
-    await openWithKey(phone.page);
+    await openShare(phone.page, "key");
     now = await dialogState(phone.page);
     assert.equal(now.sees, true, "#7 (Only, uploading): open");
     fits(now, "#7 Only");
@@ -323,7 +327,7 @@ const scenario: ViewerScenario = {
         set(".when-only", ${JSON.stringify(only)});
         set(".when-latest", ${JSON.stringify(latest)});
       })()`);
-      await openWithKey(phone.page);
+      await openShare(phone.page, "key");
       now = await dialogState(phone.page);
       assert.equal(now.summary.text, only);
       fits(now, `#${n} Only (the Latest sentence hidden)`);
