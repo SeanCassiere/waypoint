@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.4](https://github.com/SeanCassiere/waypoint/compare/v0.10.3...v0.10.4) (2026-12-14)
+
+
+### Bug Fixes
+
+* **deps:** bump hono from 4.13.23 to 5.0.1 ([#202](https://github.com/SeanCassiere/waypoint/issues/202)) ([ce20c8e](https://github.com/SeanCassiere/waypoint/commit/ce20c8e72b3b69e3fbf8e632051e6fdf336b7110))
+* **deps:** bump the production-dependencies group with 6 updates ([#201](https://github.com/SeanCassiere/waypoint/issues/201)) ([84cfdf3](https://github.com/SeanCassiere/waypoint/commit/84cfdf375deea727dfa603df7b8150ea92d04a3b))
+
 ## [0.10.3](https://github.com/SeanCassiere/waypoint/compare/v0.10.2...v0.10.3) (2026-12-07)
 
 
