@@ -46,7 +46,6 @@ let cacheStore: Map<string, Response>;
 let limiterCalls: number;
 let blobFetches: string[];
 let queries: string[];
-let dbMs = 0;
 const tokenIds = new Map<string, string>();
 function raw(token: string, revision: string, path: string): string {
   const id = tokenIds.get(token) ?? "shl_" + "0".repeat(26);
@@ -61,14 +60,9 @@ function readerDb(): ReaderDb {
   return {
     all<T>(sql: string, args: (string | number)[] = []): Promise<T[]> {
       queries.push(sql);
-      const q0 = performance.now();
-      try {
-        if (!/^\s*SELECT/i.test(sql)) throw new Error("non-select: " + sql);
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        return Promise.resolve(db.prepare(sql).all(...args) as T[]);
-      } finally {
-        dbMs += performance.now() - q0;
-      }
+      if (!/^\s*SELECT/i.test(sql)) throw new Error("non-select: " + sql);
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+      return Promise.resolve(db.prepare(sql).all(...args) as T[]);
     },
   };
 }
