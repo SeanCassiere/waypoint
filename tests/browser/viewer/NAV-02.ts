@@ -239,7 +239,10 @@ const scenario: ViewerScenario = {
     const waiting = new Map<string, (route: Route) => void>();
     await page.route(suggestApi, async (route) => {
       const query = new URL(route.request().url()).searchParams.get("query") ?? "";
-      if (!holding.has(query)) return route.continue();
+      if (!holding.has(query)) {
+        await route.continue();
+        return;
+      }
       held.set(query, route);
       waiting.get(query)?.(route);
     });
