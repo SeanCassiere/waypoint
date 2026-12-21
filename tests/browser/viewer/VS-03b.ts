@@ -316,7 +316,10 @@ const scenario: ViewerScenario = {
     await desk.goto(`${base}${webhook}`);
     // The demo writer runs with sync off, so the new link would stay Activating: answer as active.
     await desk.route("**/share-links", async (route) => {
-      if (route.request().method() !== "POST") return route.fallback();
+      if (route.request().method() !== "POST") {
+        await route.fallback();
+        return;
+      }
       const response = await route.fetch();
       const body = z
         .object({ share_link: z.record(z.string(), z.unknown()) })
