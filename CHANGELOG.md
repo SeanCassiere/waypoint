@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.10.4](https://github.com/SeanCassiere/waypoint/compare/v0.10.3...v0.10.4) (2026-12-21)
+
+
+### Bug Fixes
+
+* **deps:** bump hono from 4.13.23 to 5.0.1 ([#202](https://github.com/SeanCassiere/waypoint/issues/202)) ([ce20c8e](https://github.com/SeanCassiere/waypoint/commit/ce20c8e72b3b69e3fbf8e632051e6fdf336b7110))
+* **deps:** bump tailscale/tailscale from v1.106.4 to v1.106.6 in /deploy in the compose group ([#205](https://github.com/SeanCassiere/waypoint/issues/205)) ([4ce2142](https://github.com/SeanCassiere/waypoint/commit/4ce2142502dcd5441f9cb017874c95dc6841fff8))
+* **deps:** bump the production-dependencies group with 4 updates ([#208](https://github.com/SeanCassiere/waypoint/issues/208)) ([ede9902](https://github.com/SeanCassiere/waypoint/commit/ede9902a0a0a73e74bb3123a46bcac25865d0042))
+* **deps:** bump the production-dependencies group with 6 updates ([#201](https://github.com/SeanCassiere/waypoint/issues/201)) ([84cfdf3](https://github.com/SeanCassiere/waypoint/commit/84cfdf375deea727dfa603df7b8150ea92d04a3b))
+* **deps:** bump vite from 8.3.5 to 8.4.4 ([#209](https://github.com/SeanCassiere/waypoint/issues/209)) ([4318b43](https://github.com/SeanCassiere/waypoint/commit/4318b43546e53447cd41da912d6df946cde4980e))
+
 ## [0.10.3](https://github.com/SeanCassiere/waypoint/compare/v0.10.2...v0.10.3) (2026-12-07)
 
 
