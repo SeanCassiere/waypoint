@@ -27,7 +27,7 @@
     "typecheck:root": "tsc -p tsconfig.json"
   },
   "devDependencies": {
-    "@hono/node-server": "^2.1.11",
+    "@hono/node-server": "^2.1.13",
     "@types/node": "^26.6.12",
     "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
