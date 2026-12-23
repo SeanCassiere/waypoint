@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.12.0](https://github.com/SeanCassiere/waypoint/compare/v0.11.1...v0.12.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **deploy:** remove upgrade.sh now that Docker images cover every deployment ([#223](https://github.com/SeanCassiere/waypoint/issues/223))
+
+### Features
+
+* **deploy:** remove upgrade.sh now that Docker images cover every deployment ([#223](https://github.com/SeanCassiere/waypoint/issues/223)) ([5bbbd8f](https://github.com/SeanCassiere/waypoint/commit/5bbbd8f8df38b6e16d7878b8ee43347a44cf1ff7))
+
 ## [0.11.1](https://github.com/SeanCassiere/waypoint/compare/v0.11.0...v0.11.1) (2026-12-23)
 
 
