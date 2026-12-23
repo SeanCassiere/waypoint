@@ -18,6 +18,8 @@ on the same Docker network. With `--network host` that default exposes the write
 on the host's LAN interfaces even without port publishing. Avoid host networking
 or explicitly set `WAYPOINT_HOST=127.0.0.1`.
 
+The [standalone Compose stack](compose.md) publishes only on host loopback or, with the Tailscale override, uses only the sidecar’s loopback. It explicitly selects local storage by default. Operators trust the selected image tag and manage verification and rollback. Docker administrators can inspect environment credentials. Protect interpolation files and avoid printing resolved Compose configuration.
+
 ## The core rules
 
 1. **IDs identify; they never authorize** (D4). Collection and revision IDs and public IDs end up in logs, screenshots, and chat. Knowing one never grants public access.

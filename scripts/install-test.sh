@@ -510,9 +510,10 @@ docker_ tag "$new_image" "$published:$name-first"
 # A distinct image for the version change, even when the merge base predates /data.
 printf 'FROM %s\nLABEL test.version=second\n' "$new_image" |
   docker_ build -q -t "$published:$name-second" - >/dev/null
+export WAYPOINT_VERSION="$name-first"
 fresh() (
   cd "$work/standalone"
-  export WAYPOINT_HOST_PORT="$port" WAYPOINT_VERSION="${version:-$name-first}"
+  export WAYPOINT_HOST_PORT="$port"
   docker_ compose -p "$name-fresh" "$@"
 )
 fresh config --format json | jq -e --arg port "$port" '
@@ -529,7 +530,7 @@ fresh down
 fresh up -d --wait --pull never
 read_note
 before="$(fresh ps -q writer)"
-version="$name-second" fresh up -d --wait --pull never
+WAYPOINT_VERSION="$name-second" fresh up -d --wait --pull never
 [[ "$before" != "$(fresh ps -q writer)" ]] || fail "version change didn't replace writer"
 read_note
 fresh up -d --wait --pull never --force-recreate --no-deps writer
@@ -569,7 +570,7 @@ cp "$repo/docker/compose.tailscale.yaml" "$work/standalone/"
 docker_ exec -u 0 "$sidecar_after" touch /var/lib/tailscale/marker
 standalone() (
   cd "$work/standalone"
-  export WAYPOINT_VERSION="$name-first" WAYPOINT_DATA_HOST_DIR="$work/data"
+  export WAYPOINT_DATA_HOST_DIR="$work/data"
   export WAYPOINT_BASE_URL=https://writer.example.test
   docker_ compose -p "$name" --env-file "$work/config/writer.env" --env-file "$work/config/ts.env" \
     -f compose.yaml -f compose.tailscale.yaml -f "$work/config/sidecar.yaml" "$@"

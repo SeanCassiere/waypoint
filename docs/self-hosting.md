@@ -1,5 +1,7 @@
 # Self-hosting Waypoint
 
+For a standalone writer with Docker Compose, see [Standalone Docker Compose](compose.md).
+
 Waypoint runs as one **writer** (a Docker container you reach from your own machines) plus,
 optionally, cloud durability and a public **reader** for share links. Start small and add tiers
 later: Tailscale and the public reader keep the data you already have, but cloud sync starts from a
