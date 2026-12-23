@@ -1,44 +1,6 @@
 #!/usr/bin/env bash
-# Checks the release pipeline without publishing anything (the CI job `release-dry-run`):
-#
-#   1. actionlint on every workflow (.yml and .yaml) and on the ops workflow template
-#      (deploy/ops/deploy.yml.example), with shellcheck on each run: script;
-#   2. the release-please config against its schema, the versions it keeps in step, and oxfmt
-#      leaving the CHANGELOG.md it writes alone (else the release PR's format check fails);
-#   3. the release workflow's dispatch target check (scripts/release-dispatch-target.sh), which
-#      accepts owner/repo and a workflow file name only;
-#   4. the release PR's check approval (scripts/release-pr-approve.sh) against a stand-in gh: the
-#      release PR's runs approved as they appear (and a fork's or another commit's left alone); a
-#      refused approval, no run within the wait and an unreadable PR each a warning with the fix by
-#      hand, never a failure; a closed PR skipped; and a malformed release-please output or a PR
-#      whose head isn't this repository's release branch refused before anything is approved;
-#   5. publish mode's checks (scripts/release-publish-check.sh) against a stand-in gh and a scratch
-#      repository: a valid release (lightweight or annotated tag, squash or merge commit) accepted
-#      with release-please's outputs; refused, with no outputs, a run from another ref, a malformed
-#      tag, a missing, draft, prerelease or immutable release, one that isn't the newest, a tag whose
-#      commit isn't on main's first-parent line (a release PR branch, a merged branch's commit), a
-#      commit whose version files don't all say the version or that didn't set it, and a release
-#      that already has its bundle (accepted with republish=true, for the newest release only);
-#      a merged release PR still labelled `autorelease: pending` a warning;
-#   6. scripts/build-release-bundle.sh: the layout upgrade.sh unpacks, SHA256SUMS, a reproducible
-#      tarball, and the refusals (another version, a file naming the owner's instance), and the
-#      owner-string check itself: each form of the owner's instance refused, the published image
-#      and repository allowed;
-#   7. upgrade.sh's release mode against a fake release: a stand-in curl serves the bundle and the
-#      release list from a local directory, and a stand-in gh answers `gh attestation
-#      verify` (recording the policy it was asked for) and refuses the subjects it's told to.
-#      `latest` must read every page of the release list (following the Link headers), pick the
-#      highest version across all of them, skip newer releases that are drafts, prereleases or
-#      have no bundle yet, and cope with a list larger than one command-line argument can hold. A
-#      dry run of `latest` must verify the bundle before unpacking it and the image digest before
-#      the (would-be) pull, and validate each reader target's generated config against the
-#      bundled Worker with the checkout's Wrangler; a refused attestation, a corrupted bundle or a
-#      missing or outdated gh must stop the run before anything is unpacked or deployed, and a
-#      bundle cached while verification was off is fetched and verified again once it's on.
-#
-# Needs the reader build (pnpm --filter "@waypoint/reader..." build), the workspace's Wrangler,
-# Docker (compose config) and, for 1 and 2, the network. ACTIONLINT=<path> uses that actionlint
-# instead of downloading the pinned one. actionlint runs shellcheck from PATH (or SHELLCHECK=<path>);
+# Check workflow syntax, release-please, approvals, publish mode and owner isolation.
+# Set ACTIONLINT to use a local binary. The runner provides ShellCheck.
 # with CI=true a missing shellcheck fails the run (GitHub's runner image has it), else it's a warning.
 set -euo pipefail
 
@@ -79,20 +41,13 @@ elif [[ "${CI:-}" == true ]]; then
 else
   echo "WARNING: shellcheck isn't installed (or set SHELLCHECK=<path>), so actionlint doesn't check the workflows' run: scripts; CI does" >&2
 fi
-# This repository's workflows with actionlint's defaults, which know no custom runner label (none
-# may run on a self-hosted runner: scripts/check-hosted-runners.ts, D58). The ops template runs on
-# the deploy runner of an instance's private ops repository, labelled waypoint-deploy.
-# Both extensions: GitHub runs .yaml workflows as well, and the hosted-runner check reads both.
+# Check both workflow extensions with the default hosted runner labels.
 workflows=()
 for workflow in "$repo"/.github/workflows/*.yml "$repo"/.github/workflows/*.yaml; do
   [[ -e "$workflow" ]] && workflows+=(".github/workflows/${workflow##*/}")
 done
 (( ${#workflows[@]} > 0 )) || fail "no workflows in .github/workflows"
 (cd "$repo" && "$actionlint" -shellcheck="$shellcheck" "${workflows[@]}") || fail "actionlint"
-cp "$repo/deploy/ops/deploy.yml.example" "$work/ops-deploy.yml"
-printf 'self-hosted-runner:\n  labels:\n    - waypoint-deploy\n' > "$work/ops-actionlint.yaml"
-(cd "$work" && "$actionlint" -shellcheck="$shellcheck" -config-file ops-actionlint.yaml ops-deploy.yml) \
-  || fail "actionlint (deploy/ops/deploy.yml.example)"
 
 step "release-please config"
 curl -fsSL --retry 3 -o "$work/release-please-schema.json" "$schema_url"
@@ -142,19 +97,6 @@ fi
 rm "$fmt/NOTES.md"
 (cd "$fmt" && "$repo/node_modules/.bin/oxfmt" --check . > "$work/err.log" 2>&1) \
   || { cat "$work/err.log" >&2; fail "oxfmt checks CHANGELOG.md, which release-please writes; add it to oxfmt's ignorePatterns"; }
-
-step "the dispatch target (scripts/release-dispatch-target.sh)"
-dispatch_target() {
-  : > "$work/dispatch.out"
-  REPO="$1" WORKFLOW="$2" GITHUB_OUTPUT="$work/dispatch.out" bash "$repo/scripts/release-dispatch-target.sh" > "$work/err.log" 2>&1
-}
-dispatch_target Example-Org/waypoint-ops deploy.yml || { cat "$work/err.log" >&2; fail "a valid dispatch target was refused"; }
-[[ "$(cat "$work/dispatch.out")" == $'owner=Example-Org\nname=waypoint-ops\nworkflow=deploy.yml' ]] \
-  || { cat "$work/dispatch.out" >&2; fail "unexpected dispatch target outputs"; }
-for bad in "example|deploy.yml" "example/ops/x|deploy.yml" "example/..|deploy.yml" "example/ops|../deploy.yml" "example/ops|deploy.sh"; do
-  if dispatch_target "${bad%%|*}" "${bad#*|}"; then fail "accepted the dispatch target $bad"; fi
-  [[ ! -s "$work/dispatch.out" ]] || fail "the refused dispatch target $bad wrote outputs"
-done
 
 step "approving the release PR's checks (scripts/release-pr-approve.sh)"
 # A stand-in gh answers from the directory $FAKE_APPROVE: the PR (pull.json, or an error with
@@ -326,6 +268,22 @@ c_merge="$(pgit rev-parse HEAD)"
 set_versions 0.4.0 0.3.0; c_partial="$(pcommit "chore(main): release 0.4.0 (version.ts missed)")"
 set_versions 0.4.0 0.4.0; c_head="$(pcommit "fix: version.ts")"
 [[ "$c_feat" != "$c_branch" ]] || fail "the scratch repository's history is wrong"
+cat > "$pub/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+case "${!#}" in
+  https://ghcr.io/token*) echo '{"token":"fake"}' ;;
+  https://ghcr.io/v2/*/manifests/*)
+    if [[ -f "$FAKE_PUBLISH/error" ]]; then
+      echo 503
+    elif [[ -f "$FAKE_PUBLISH/published" && "${!#}" == */waypoint-reader-deploy/* ]]; then
+      echo 200
+    else
+      echo 404
+    fi ;;
+  *) exit 2 ;;
+esac
+EOF
+chmod +x "$pub/bin/curl"
 # Fresh fake state: $1 the tag, $2 the commit it names, $3... every published release (default
 # v0.1.0 and the tag's). The list spans two pages, with a draft, a prerelease and a non-version tag
 # that are all newer and don't count.
@@ -435,12 +393,14 @@ prefused "the commit after a partial bump" "0.4.0 was already released before it
 
 # Already published: refused, unless republish=true (still only for the newest release).
 pstate v0.2.0 "$c_rel"
-pedit release-v0.2.0.json '.assets += [{name: "waypoint-deploy-0.2.0.tgz"}, {name: "waypoint-deploy-0.2.0.tgz.sha256"}]'
-prefused "a release that has its bundle" "already has waypoint-deploy-0.2.0.tgz" TAG=v0.2.0
+touch "$pub/gh/error"
+prefused "registry unavailable" "HTTP 503" TAG=v0.2.0 REPUBLISH=true
+rm "$pub/gh/error"
+touch "$pub/gh/published"
+prefused "existing image" "already published" TAG=v0.2.0
 paccepted "republishing" v0.2.0 "$c_rel" TAG=v0.2.0 REPUBLISH=true
 grep -q "^Publish mode: republishing v0.2.0" "$pub/summary" || fail "republishing isn't reported as such"
 pstate v0.2.0 "$c_rel" v0.1.0 v0.2.0 v0.3.0
-pedit release-v0.2.0.json '.assets += [{name: "waypoint-deploy-0.2.0.tgz"}]'
 prefused "republishing an older release" "isn't the newest release (v0.3.0 is)" TAG=v0.2.0 REPUBLISH=true
 
 # A merged release PR still labelled `autorelease: pending`: a warning naming it (not an open
@@ -454,54 +414,13 @@ rm "$pub/gh/pending.json"
 paccepted "a release whose PR labels can't be read" v0.2.0 "$c_rel" TAG=v0.2.0
 grep -q "^::warning title=Release PR labels unchecked::" "$pub/out" || { cat "$pub/out" >&2; fail "the unread labels aren't reported"; }
 
-step "build-release-bundle.sh"
-version="$(node -p 'require(process.argv[1]).version' "$repo/package.json")"
-sha="$(git -C "$repo" rev-parse HEAD)"
-digest="sha256:$(printf 'waypoint release dry run' | sha256sum | cut -d' ' -f1)"
-name="waypoint-deploy-$version"
-rel="$work/release"
-tgz="$(bash "$repo/scripts/build-release-bundle.sh" --out "$rel" --sha "$sha" --image-digest "$digest")"
-[[ "$tgz" == "$rel/$name.tgz" ]] || fail "unexpected bundle path $tgz"
-(cd "$rel" && sha256sum --quiet -c "$name.tgz.sha256") || fail "the .sha256 doesn't match"
-! tar -tzf "$tgz" | grep -qv "^$name/" || fail "the bundle has entries outside $name/"
-mkdir "$work/unpacked"
-tar -xzf "$tgz" -C "$work/unpacked" --strip-components=1
-u="$work/unpacked"
-for f in upgrade.sh lib/env.sh lib/reader-config.mjs compose.yaml compose.tailscale.yaml serve.json \
-  instance.env.example make-instance-env.sh README.md ops/deploy.yml.example docs/self-hosting.md \
-  VERSION BUILD_SHA IMAGE_DIGEST reader/index.js reader/wrangler.jsonc reader/WRANGLER_VERSION SHA256SUMS \
-  LICENSE THIRD_PARTY_NOTICES.md; do
-  [[ -s "$u/$f" ]] || fail "the bundle has no $f"
-done
-(cd "$u" && sha256sum --quiet -c SHA256SUMS) || fail "SHA256SUMS doesn't match"
-[[ "$(cd "$u" && find . -type f ! -name SHA256SUMS -printf '%P\n' | sort)" == "$(cut -c67- "$u/SHA256SUMS" | sort)" ]] \
-  || fail "SHA256SUMS doesn't list exactly the bundle's files"
-[[ "$(cat "$u/VERSION")" == "$version" && "$(cat "$u/BUILD_SHA")" == "$sha" && "$(cat "$u/IMAGE_DIGEST")" == "$digest" ]] \
-  || fail "VERSION, BUILD_SHA or IMAGE_DIGEST is wrong"
-[[ "$(cat "$u/reader/WRANGLER_VERSION")" == "$(node -p 'require(process.argv[1]).devDependencies.wrangler' "$repo/apps/reader/package.json")" ]] \
-  || fail "WRANGLER_VERSION isn't the reader's pinned Wrangler"
-cmp -s "$u/reader/index.js" "$repo/apps/reader/dist/index.js" || fail "the bundled Worker isn't the reader build"
-[[ -x "$u/upgrade.sh" && "$(stat -c %a "$u/lib/env.sh")" == 644 ]] || fail "unexpected file modes"
-again="$(bash "$repo/scripts/build-release-bundle.sh" --out "$work/again" --sha "$sha" --image-digest "$digest" 2>/dev/null)"
-cmp -s "$tgz" "$again" || fail "two builds of the same commit differ"
-if bash "$repo/scripts/build-release-bundle.sh" --out "$work/x" --version 99.0.0 2> "$work/err.log"; then
-  fail "built a bundle for another version than package.json's"
-fi
-grep -q "isn't the root package.json version" "$work/err.log" || fail "the version refusal isn't explained"
 owner='sean''cassiere'
-cp "$repo/apps/reader/dist/index.js" "$work/planted.js"
-echo "// https://$owner.example.test" >> "$work/planted.js"
-if bash "$repo/scripts/build-release-bundle.sh" --out "$work/x" --reader "$work/planted.js" 2> "$work/err.log"; then
-  fail "built a bundle that names the owner"
-fi
-grep -q "names the owner's instance" "$work/err.log" || { cat "$work/err.log" >&2; fail "the owner-string refusal isn't explained"; }
-
 step "the owner-string check (scripts/check-owner-strings.sh)"
 # Every form of the owner's instance is refused, wherever it is; the published image, the
 # upstream repository and names that merely contain the host's (agent-10) pass. (The account IDs
 # it matches by hash aren't planted: that would name them.)
 probe="$work/owner-probe"
-for planted in "https://$owner.workers.dev" "$owner/waypoint-ops" "Turso org $owner" "share.ping""stash.com" \
+for planted in "https://$owner.workers.dev" "$owner/waypoint-private" "Turso org $owner" "share.ping""stash.com" \
   "waypoint.tail7a""ca06.ts.net" "the agent""-1 host" "agent""-1.example.test" "(agent""-1)" "team.cloudflare""access.com" "$owner/waypoint.github.io"; do
   rm -rf "$probe" && mkdir -p "$probe" && printf '%s\n' "$planted" > "$probe/doc.md"
   if bash "$repo/scripts/check-owner-strings.sh" "$probe" > /dev/null 2>&1; then fail "the owner-string check passed: $planted"; fi
@@ -518,281 +437,4 @@ mkdir -p "$probe/agent""-1"
 if bash "$repo/scripts/check-owner-strings.sh" "$probe" > /dev/null 2>&1; then fail "the owner-string check passed a directory named for the owner's host"; fi
 if bash "$repo/scripts/check-owner-strings.sh" "$work/no-such-dir" > /dev/null 2>&1; then fail "the owner-string check passed a path that doesn't exist"; fi
 
-step "upgrade.sh release mode against a fake release"
-bin="$work/bin"
-mkdir -p "$bin"
-real_curl="$(command -v curl)"
-# The release list, newest first by date as GitHub sends it, but not by version: only $version has
-# its bundle. The newer ones are a release still publishing (no asset yet), one whose bundle upload
-# never finished, a prerelease and a draft; `latest` must skip them all, and say why.
-asset() { printf '{"name":"waypoint-deploy-%s.tgz","state":"%s"}' "$1" "${2:-uploaded}"; }
-mkdir "$work/releases"
-cat > "$work/releases/1.json" <<EOF
-[
-  {"tag_name":"v$version","draft":false,"prerelease":false,"assets":[$(asset "$version")]},
-  {"tag_name":"v99.0.0","draft":false,"prerelease":false,"assets":[]},
-  {"tag_name":"v98.0.0","draft":false,"prerelease":false,"assets":[$(asset 98.0.0 open)]},
-  {"tag_name":"v97.0.0","draft":false,"prerelease":true,"assets":[$(asset 97.0.0)]},
-  {"tag_name":"v96.0.0","draft":true,"prerelease":false,"assets":[$(asset 96.0.0)]},
-  {"tag_name":"v95.0.0-rc.1","draft":false,"prerelease":false,"assets":[$(asset 95.0.0-rc.1)]}
-]
-EOF
-# The release list is served from FAKE_RELEASES (a directory, default $work/releases), one page per
-# <n>.json, with GitHub's Link header pointing at the next page by its repository ID, as GitHub does.
-cat > "$bin/curl" <<EOF
-#!/usr/bin/env bash
-out="" hdr="" url=""
-for ((i = 1; i <= \$#; i++)); do
-  case "\${!i}" in
-    -o) j=\$((i + 1)); out="\${!j}" ;;
-    -D) j=\$((i + 1)); hdr="\${!j}" ;;
-    https://*) url="\${!i}" ;;
-  esac
-done
-releases_page() {
-  local dir="\${FAKE_RELEASES:-$work/releases}" p="\$1" last
-  [[ "\$p" =~ ^[1-9][0-9]*\$ && -f "\$dir/\$p.json" ]] || { echo "fake curl: no release page \$p" >&2; exit 22; }
-  last="\$(find "\$dir" -name '*.json' | wc -l)"
-  echo "\$p" >> "$work/pages"
-  link() { printf '<https://api.github.com/repositories/4242/releases?per_page=100&page=%s>; rel="%s"' "\$1" "\$2"; }
-  if [[ -n "\$hdr" ]]; then
-    {
-      printf 'HTTP/2 200\r\ncontent-type: application/json; charset=utf-8\r\n'
-      if (( p > 1 && p < last )); then printf 'link: %s, %s, %s\r\n' "\$(link \$((p - 1)) prev)" "\$(link \$((p + 1)) next)" "\$(link "\$last" last)"
-      elif (( p < last )); then printf 'link: %s, %s\r\n' "\$(link \$((p + 1)) next)" "\$(link "\$last" last)"
-      elif (( p > 1 )); then printf 'link: %s, %s\r\n' "\$(link \$((p - 1)) prev)" "\$(link 1 first)"
-      fi
-      printf '\r\n'
-    } > "\$hdr"
-  fi
-  if [[ -n "\$out" ]]; then exec cp "\$dir/\$p.json" "\$out"; fi
-  exec cat "\$dir/\$p.json"
-}
-case "\$url" in
-  https://github.com/example/waypoint/releases/download/v$version/$name.tgz)
-    echo download >> "$work/downloads"
-    exec cp "\${FAKE_BUNDLE:-$tgz}" "\$out" ;;
-  https://api.github.com/repos/example/waypoint/releases\?per_page=100) releases_page 1 ;;
-  https://api.github.com/repositories/4242/releases\?per_page=100\&page=*) releases_page "\${url##*&page=}" ;;
-  https://github.com/*|https://api.github.com/*)
-    echo "fake curl: unexpected \$url" >&2; exit 22 ;;
-esac
-exec "$real_curl" "\$@"
-EOF
-# FAKE_GH_VERSION: what --version reports. FAKE_GH_DENY: a substring of the subjects to refuse.
-cat > "$bin/gh" <<EOF
-#!/usr/bin/env bash
-case "\$1 \${2:-}" in
-  "--version ") echo "gh version \${FAKE_GH_VERSION:-2.102.0} (2026-09-30)" ;;
-  "api repos/example/waypoint") echo Example/waypoint ;;
-  "attestation verify")
-    printf '%s\n' "\${*:3}" >> "$work/gh.log"
-    if [[ -n "\${FAKE_GH_DENY:-}" && "\$3" == *"\$FAKE_GH_DENY"* ]]; then
-      echo "Error: verifying with issuer \"sigstore.dev\"" >&2; exit 1
-    fi
-    echo "Loaded 1 attestation from GitHub API"; echo "✓ Verification succeeded!" ;;
-  *) echo "fake gh: unexpected \$*" >&2; exit 2 ;;
-esac
-EOF
-chmod 700 "$bin/curl" "$bin/gh"
-
-cd "$work"
-printf 'WAYPOINT_ENV=prod\nWAYPOINT_SYNC=off\n' > writer.env
-printf 'CLOUDFLARE_ACCOUNT_ID=dry-run\nCLOUDFLARE_API_TOKEN=dry-run\n' > cloudflare.env
-for t in dev prod; do
-  cat > "reader-$t.env" <<'EOF'
-TURSO_DATABASE_URL=libsql://db.example.test
-TURSO_READONLY_TOKEN=dry-run
-R2_READER_ACCESS_KEY_ID=dry-run
-R2_READER_SECRET_ACCESS_KEY=dry-run
-R2_BUCKET=dry-run
-R2_ACCOUNT_ID=dry-run
-RAW_CAP_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
-EOF
-done
-chmod 600 ./*.env
-write_instance() {
-  cat > instance.env <<EOF
-DATA_DIR=$work/data
-WRITER_ENV_FILE=writer.env
-COMPOSE_PROJECT=release-dry-run
-IMAGE=ghcr.io/example/waypoint-writer
-READER_TARGETS=dev prod
-READER_dev_WORKER=example-reader-dev
-READER_dev_DOMAIN=dev.share.example.com
-READER_dev_SECRETS_FILE=reader-dev.env
-READER_dev_ANALYTICS_DATASET=example_access_dev
-READER_dev_RATELIMIT_NAMESPACE=1001
-READER_prod_WORKER=example-reader
-READER_prod_DOMAIN=share.example.com
-READER_prod_SECRETS_FILE=reader-prod.env
-READER_prod_ANALYTICS_DATASET=example_access
-READER_prod_RATELIMIT_NAMESPACE=1002
-EOF
-  if [[ -n "${1:-}" ]]; then echo "VERIFY_ATTESTATIONS=$1" >> instance.env; fi
-  chmod 644 instance.env
-}
-state="$work/state/release-dry-run"
-fresh() { rm -rf "$work/state"; : > "$work/gh.log"; : > "$work/wrangler.log"; : > "$work/downloads"; : > "$work/pages"; }
-# The checkout's upgrade.sh, asked for a release, fetches that release's bundle and runs its own.
-# The checkout's Wrangler validates each generated config against the bundled Worker.
-release_run() {
-  PATH="$bin:$PATH" DRY_RUN_LOG="$work/wrangler.log" WRANGLER="$repo/apps/reader/node_modules/.bin/wrangler" \
-    bash "$repo/deploy/upgrade.sh" --instance "$work/instance.env" --dry-run "$@" 2> "$work/err.log"
-}
-show() { cat "$work/err.log" >&2; }
-
-write_instance
-fresh
-release_run latest || { show; fail "the release dry run failed"; }
-policy="--repo Example/waypoint --signer-workflow Example/waypoint/.github/workflows/release.yml --source-ref refs/heads/main --deny-self-hosted-runners"
-[[ "$(sed -n 1p gh.log)" == *"/$name.tgz $policy" ]] || { cat gh.log >&2; fail "the bundle wasn't verified first, with the release policy"; }
-[[ "$(sed -n 2p gh.log)" == "oci://ghcr.io/example/waypoint-writer@$digest $policy" ]] || { cat gh.log >&2; fail "the image digest wasn't verified with the release policy"; }
-[[ "$(wc -l < gh.log)" == 2 ]] || { cat gh.log >&2; fail "unexpected attestation checks"; }
-grep -q "would pull ghcr.io/example/waypoint-writer@$digest" err.log || { show; fail "the image isn't pulled by the bundle's digest"; }
-grep -q "running upgrade.sh from the $version bundle" err.log || { show; fail "the bundle's own upgrade.sh didn't run"; }
-grep -q "reader configs validate with wrangler deploy --dry-run" err.log || { show; fail "the generated configs weren't validated"; }
-grep -q "dry run passed: release-$version" err.log || { show; fail "the dry run didn't pass"; }
-grep -q "latest release with a deploy bundle: $version$" err.log || { show; fail "latest didn't resolve to $version"; }
-for skipped in "99.0.0: no waypoint-deploy-99.0.0.tgz yet" "98.0.0: no waypoint-deploy-98.0.0.tgz yet" \
-  "97.0.0: a prerelease" "96.0.0: a draft"; do
-  grep -q "skipping example/waypoint $skipped" err.log || { show; fail "latest didn't report skipping $skipped"; }
-done
-! grep -q "95.0.0" err.log || { show; fail "latest considered a tag that isn't X.Y.Z"; }
-for t in dev prod; do
-  grep -q "^wrangler deploy --config .*/reader-$t.json --var WAYPOINT_BUILD_SHA:$sha$" wrangler.log || { cat wrangler.log >&2; fail "reader $t doesn't deploy with the release commit"; }
-done
-cmp -s "$u/upgrade.sh" "$state/releases/$version/upgrade.sh" || fail "the bundle wasn't installed in the state directory"
-[[ "$(cat "$state/releases/$version/.provenance")" == "attested example/waypoint" ]] || fail "the cached bundle doesn't record its attestation"
-
-step "latest with no release that has its bundle"
-mkdir "$work/no-bundle"
-printf '[{"tag_name":"v%s","draft":false,"prerelease":false,"assets":[]}]' "$version" > "$work/no-bundle/1.json"
-if FAKE_RELEASES="$work/no-bundle" release_run latest; then fail "latest deployed a release without its bundle"; fi
-grep -q "no release of example/waypoint has its deploy bundle" err.log || { show; fail "the missing bundle isn't explained"; }
-! grep -q "running upgrade.sh from" err.log || { show; fail "a bundle ran"; }
-
-# Writes a fake release list to the directory $1, one <n>.json per page. Each further argument is a
-# page: comma-separated <kind>x<count>, where kind is draft, prerelease, publishing (no bundle yet)
-# or ours (v$version, with its bundle). Each release gets a higher major than the one before it,
-# so the last page holds the newest, and PAD pads every release's body to that many bytes.
-release_pages() {
-  # shellcheck disable=SC2016 # JavaScript, not shell
-  node -e '
-    const fs = require("node:fs");
-    const [dir, version, pad, ...pages] = process.argv.slice(1);
-    fs.mkdirSync(dir);
-    let major = 50;
-    pages.forEach((spec, i) => {
-      const list = spec.split(",").flatMap((item) => {
-        const [kind, count] = item.split("x");
-        return Array.from({ length: Number(count) }, () => {
-          const v = kind === "ours" ? version : `${major++}.0.0`;
-          return {
-            tag_name: `v${v}`, draft: kind === "draft", prerelease: kind === "prerelease", body: "x".repeat(Number(pad)),
-            assets: kind === "publishing" ? [] : [{ name: `waypoint-deploy-${v}.tgz`, state: "uploaded" }],
-          };
-        });
-      });
-      fs.writeFileSync(`${dir}/${i + 1}.json`, JSON.stringify(list));
-    });
-  ' "$1" "$version" "${PAD:-0}" "${@:2}"
-}
-latest_passed() {
-  grep -q "latest release with a deploy bundle: $version$" err.log && grep -q "dry run passed: release-$version" err.log
-}
-
-step "latest reads every page of the release list"
-# Page 1 is 100 drafts, page 2 has the deployable release, and page 3 the newest (still publishing):
-# all three are read, and the versions compared across them.
-release_pages "$work/paged" draftx100 prereleasex3,oursx1 publishingx2
-fresh
-FAKE_RELEASES="$work/paged" release_run latest || { show; fail "latest failed on a release list of 3 pages"; }
-latest_passed || { show; fail "latest didn't resolve to $version, on page 2 of 3"; }
-[[ "$(cat pages)" == $'1\n2\n3' ]] || { cat pages >&2; fail "latest didn't read each page once, in order"; }
-for skipped in "154.0.0: no waypoint-deploy-154.0.0.tgz yet" "150.0.0: a prerelease" "50.0.0: a draft"; do
-  grep -q "skipping example/waypoint $skipped" err.log || { show; fail "latest didn't report skipping $skipped"; }
-done
-
-step "latest with a release list larger than one argument can hold"
-# 131 releases with 2 KiB bodies: page 1 alone is past the kernel's 128 KiB limit on one argument.
-PAD=2048 release_pages "$work/large" publishingx100 publishingx30,oursx1
-(( $(stat -c %s "$work/large/1.json") > 131072 )) || fail "the large release list's first page isn't larger than 128 KiB"
-fresh
-FAKE_RELEASES="$work/large" release_run latest || { show; fail "latest failed on a release list larger than 128 KiB"; }
-latest_passed || { show; fail "latest didn't resolve to $version in a release list larger than 128 KiB"; }
-[[ "$(cat pages)" == $'1\n2' ]] || { cat pages >&2; fail "latest didn't read both pages of the large release list"; }
-
-step "a verified cached bundle is reused"
-: > gh.log; : > downloads
-release_run "$version" || { show; fail "the cached bundle's dry run failed"; }
-[[ ! -s downloads ]] || fail "a verified cached bundle was downloaded again"
-[[ "$(cat gh.log)" == "oci://ghcr.io/example/waypoint-writer@$digest $policy" ]] || { cat gh.log >&2; fail "unexpected attestation checks"; }
-
-step "a bundle run directly (as the ops workflow does) verifies the image only"
-: > gh.log
-PATH="$bin:$PATH" DRY_RUN_LOG="$work/wrangler.log" WRANGLER="$repo/apps/reader/node_modules/.bin/wrangler" \
-  bash "$u/upgrade.sh" --instance "$work/instance.env" --dry-run "$version" 2> err.log \
-  || { show; fail "the bundle's own dry run failed"; }
-[[ "$(cat gh.log)" == "oci://ghcr.io/example/waypoint-writer@$digest $policy" ]] || { cat gh.log >&2; fail "unexpected attestation checks"; }
-
-step "a refused bundle attestation stops the run before it's unpacked"
-fresh
-if FAKE_GH_DENY="$name.tgz" release_run "$version"; then fail "an unattested bundle was accepted"; fi
-grep -q "the release bundle has no valid attestation from Example/waypoint" err.log || { show; fail "the refusal isn't explained"; }
-[[ ! -e "$state/releases/$version" ]] || fail "an unattested bundle was unpacked"
-
-step "a refused image attestation stops the run before anything is deployed"
-fresh
-if FAKE_GH_DENY="oci://" release_run "$version"; then fail "an unattested image was accepted"; fi
-grep -q "the writer image $digest has no valid attestation" err.log || { show; fail "the refusal isn't explained"; }
-! grep -q "would pull\|would deploy" err.log || { show; fail "the run went on after the refusal"; }
-! grep -Eq '^wrangler (secret|deploy|rollback) ' wrangler.log || fail "a reader changed after the refusal"
-
-step "a corrupted bundle fails its checksums"
-fresh
-mkdir "$work/tampered" && tar -xzf "$tgz" -C "$work/tampered"
-echo "# tampered" >> "$work/tampered/$name/upgrade.sh"
-tar -czf "$work/tampered.tgz" -C "$work/tampered" "$name"
-if FAKE_BUNDLE="$work/tampered.tgz" release_run "$version"; then fail "a corrupted bundle was accepted"; fi
-grep -q "fails its checksums" err.log || { show; fail "the checksum failure isn't explained"; }
-[[ ! -e "$state/releases/$version" ]] || fail "a corrupted bundle was installed"
-
-step "VERIFY_ATTESTATIONS"
-write_instance 1
-fresh
-if GH_BIN="$work/no-gh" release_run "$version"; then fail "VERIFY_ATTESTATIONS=1 passed without gh"; fi
-grep -q "VERIFY_ATTESTATIONS=1 needs the GitHub CLI" err.log || { show; fail "the missing gh isn't explained"; }
-[[ ! -s downloads ]] || fail "the bundle was downloaded before the gh check"
-fresh
-if FAKE_GH_VERSION=2.46.0 release_run "$version"; then fail "an outdated gh was accepted"; fi
-grep -q "need gh 2.102.0 or later (this is 2.46.0)" err.log || { show; fail "the outdated gh isn't explained"; }
-write_instance
-fresh
-GH_BIN="$work/no-gh" release_run "$version" || { show; fail "the default refused a host without gh"; }
-grep -q "WARNING: the GitHub CLI (gh) isn't installed" err.log || { show; fail "skipping attestations wasn't reported"; }
-[[ "$(cat "$state/releases/$version/.provenance")" == unverified ]] || fail "an unverified cached bundle isn't marked so"
-# Cached without verification: once gh is there, it's fetched and verified again before it runs.
-: > gh.log; : > downloads
-release_run "$version" || { show; fail "the default with gh failed after a run without it"; }
-grep -q "wasn't verified against example/waypoint's attestations; fetching it again" err.log || { show; fail "an unverified cached bundle was reused"; }
-[[ "$(cat downloads)" == download && "$(sed -n 1p gh.log)" == *"/$name.tgz $policy" ]] || { cat gh.log >&2; fail "the cached bundle wasn't fetched and verified again"; }
-write_instance 0
-fresh
-release_run "$version" || { show; fail "VERIFY_ATTESTATIONS=0 failed"; }
-[[ ! -s gh.log ]] || fail "VERIFY_ATTESTATIONS=0 still verified"
-# Turning verification on refuses the bundle cached while it was off, until it verifies.
-write_instance 1
-: > gh.log; : > downloads
-if FAKE_GH_DENY="$name.tgz" release_run "$version"; then fail "VERIFY_ATTESTATIONS=1 ran a bundle cached unverified"; fi
-grep -q "the release bundle has no valid attestation" err.log || { show; fail "the refetched bundle's refusal isn't explained"; }
-! grep -q "running upgrade.sh from the $version bundle" err.log || { show; fail "the unverified cached bundle ran"; }
-[[ "$(cat "$state/releases/$version/.provenance")" == unverified ]] || fail "a refused bundle replaced the cached one"
-release_run "$version" || { show; fail "VERIFY_ATTESTATIONS=1 failed after VERIFY_ATTESTATIONS=0"; }
-[[ "$(cat "$state/releases/$version/.provenance")" == "attested example/waypoint" ]] || fail "the verified bundle isn't recorded as attested"
-write_instance 2
-upgrade_validate() { bash "$repo/deploy/upgrade.sh" --instance "$work/instance.env" validate 2> err.log; }
-if upgrade_validate; then fail "accepted VERIFY_ATTESTATIONS=2"; fi
-grep -q "VERIFY_ATTESTATIONS must be 0 or 1" err.log || { show; fail "the bad value isn't named"; }
-
-echo "release dry run passed" >&2
+echo "Release dry run passed"

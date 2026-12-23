@@ -414,8 +414,8 @@ function RerenderSection(props: { rerender: RerenderStatus; uploading: number; n
       if (stale)
         note = (
           <>
-            Set <span class="mono">WAYPOINT_RERENDER=auto</span> to re-render them in the
-            background, or run <span class="mono">upgrade.sh rerender</span>.
+            Set <span class="mono">WAYPOINT_RERENDER=auto</span> to re-render them in the background
+            after restarting the writer.
           </>
         );
       break;

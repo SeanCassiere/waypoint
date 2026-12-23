@@ -13,8 +13,7 @@
 #
 #   - a run from any ref but refs/heads/main;
 #   - a tag that isn't vX.Y.Z;
-#   - no published release for the tag: a draft, a prerelease or an immutable release (which can't
-#     take the bundle) doesn't count;
+#   - a draft, prerelease or immutable release;
 #   - a release that isn't the newest published one (publishing it would move the image's `latest`
 #     and X.Y tags back to an older version);
 #   - a tag whose commit (annotated tags peeled, as GitHub resolves it) isn't on the first-parent
@@ -24,14 +23,7 @@
 #     packages/core/src/version.ts don't all say X.Y.Z, or that isn't the commit that set X.Y.Z (its
 #     first parent already had it), so a tag moved to a later commit of the same version can't
 #     publish code that merged after the release;
-#   - a release that already has its waypoint-deploy-X.Y.Z.tgz, unless REPUBLISH=true.
-#
-# Republishing rebuilds the image (a new index digest under the same tags) and replaces the bundle.
-# Every artifact it publishes still comes from the release commit and is attested like the first,
-# and the newest-release rule above keeps `latest` from moving back; but instances that already
-# fetched the first bundle keep its digest while new ones get the second. It's only for a release
-# whose published artifacts are unusable (its image deleted from the registry, say); anything else
-# is better fixed by a new release.
+#   - an existing version tag on either image, unless REPUBLISH=true.
 #
 # Also warns (without failing) when a merged release PR still has the `autorelease: pending`
 # label, which makes every later release-please run fail until it's relabelled.
@@ -62,7 +54,6 @@ version="${BASH_REMATCH[1]}"
 [[ "$repo" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]] || die "unexpected repository: $repo"
 [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]] || die "unexpected run commit: $GITHUB_SHA"
 git cat-file -e "$GITHUB_SHA^{commit}" 2> /dev/null || die "the checkout doesn't have the run's commit $GITHUB_SHA"
-asset="waypoint-deploy-$version.tgz"
 
 err="$(mktemp)"
 trap 'rm -f "$err" "$err.main"' EXIT
@@ -75,10 +66,26 @@ jq -e --arg tag "$TAG" '.tag_name == $tag' <<< "$release" > /dev/null 2>&1 || di
 [[ "$(jq -r '.draft' <<< "$release")" == false ]] || die "the $TAG release is a draft; publish it first"
 [[ "$(jq -r '.prerelease' <<< "$release")" == false ]] || die "the $TAG release is a prerelease, which instances never deploy"
 [[ "$(jq -r '.immutable // false' <<< "$release")" == false ]] \
-  || die "the $TAG release is immutable, so the bundle can't be attached to it"
-has_bundle="$(jq -r --arg a "$asset" '[.assets[]?.name] | index($a) != null' <<< "$release")"
-if [[ "$has_bundle" == true && "$republish" != true ]]; then
-  die "the $TAG release already has $asset, so it's published; republishing it is refused unless republish=true (see docs/releasing.md)"
+  || die "the $TAG release is immutable"
+# Query each private or public package with the workflow's read-only packages grant.
+# A registry failure must never be mistaken for an unpublished version.
+owner="${repo%%/*}"
+mode=publishing
+for image in waypoint-writer waypoint-reader-deploy; do
+  path="${owner,,}/$image"
+  token="$(curl -fsS -u "${GITHUB_ACTOR:-$owner}:$GH_TOKEN" "https://ghcr.io/token?service=ghcr.io&scope=repository:$path:pull" | jq -er '.token')" \
+    || die "couldn't authenticate to GHCR for $path"
+  status="$(curl -sS -I -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" \
+    -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' \
+    "https://ghcr.io/v2/$path/manifests/$version")" || die "couldn't check $path"
+  case "$status" in
+    404) ;;
+    200) mode=republishing ;;
+    *) die "couldn't check $path (HTTP $status)" ;;
+  esac
+done
+if [[ "$mode" == republishing && "$republish" != true ]]; then
+  die "$TAG already published to GHCR; set republish=true to replace image tags"
 fi
 
 # The newest published release: publishing an older one would move the image's `latest` (and,
@@ -136,8 +143,6 @@ else
   echo "::warning title=Release PR labels unchecked::couldn't list release PRs labelled 'autorelease: pending' ($(last_error))"
 fi
 
-mode=publishing
-[[ "$has_bundle" == true ]] && mode=republishing
 {
   echo "release_created=true"
   echo "tag_name=$TAG"

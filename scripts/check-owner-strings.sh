@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Fails if a file names the owner's own instance: its hosts, machine names, accounts or IDs.
 # Waypoint is a generic, self-hostable project; the owner's instance values live only in its
-# instance.env on the host and in a private ops repository.
+# private stack settings.
 #
 #   scripts/check-owner-strings.sh            every file tracked by git (CI's lint job)
-#   scripts/check-owner-strings.sh PATH...    every file under these paths (the release bundle)
+#   scripts/check-owner-strings.sh PATH...    every file under these paths
 #
 # Exits 1 when it finds something, and 2 for a path that doesn't exist; a file it can't read fails
 # the check too.
@@ -17,9 +17,9 @@
 # every 7-digit number, which is fine: none of these IDs is a secret (D57).
 #
 # Allowed everywhere, because they name the published project rather than an instance:
-#   - its image, ghcr.io/seancassiere/... (the default IMAGE);
+#   - its published images, ghcr.io/seancassiere/...;
 #   - its repository, seancassiere/waypoint (GitHub URLs and clone URLs ending .git, releases,
-#     attestations), but not another repository of the owner's, such as its private ops repository.
+#     attestations), but not another repository of the owner's.
 # Allowed in one file each: the owner's GitHub handle in .github/CODEOWNERS (@handle),
 # .github/FUNDING.yml (github: [handle]) and CODE_OF_CONDUCT.md (@handle and its profile URL, the
 # contact). CHANGELOG.md, written by release-please, isn't scanned.
@@ -131,7 +131,7 @@ while IFS= read -r token; do
 done <<<"$tokens"
 
 if ((found)); then
-  echo "Owner-specific values above. Use generic wording or example values; an instance's own values belong in its instance.env (deploy tooling) or its operator's notes" >&2
+  echo "Owner-specific values above. Use generic wording or example values; an instance's own values belong in private stack settings or its operator's notes" >&2
   exit 1
 fi
 echo "No owner-specific values in $label"

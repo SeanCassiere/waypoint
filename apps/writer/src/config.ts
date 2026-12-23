@@ -17,7 +17,7 @@ export interface Config {
   port: number;
   /**
    * WAYPOINT_HOST: the address to listen on, `127.0.0.1` by default. A container that publishes
-   * its port sets `0.0.0.0` (deploy/compose.yaml); the host side still binds loopback.
+   * its port sets `0.0.0.0` (docker/compose.yaml); the host side still binds loopback.
    * Unset means `127.0.0.1`.
    */
   host?: string;

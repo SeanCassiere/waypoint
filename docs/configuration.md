@@ -1,6 +1,6 @@
 # Configuration reference
 
-Every setting the writer, the MCP server and the public reader read, with defaults. How to obtain the credentials: [provisioning.md](provisioning.md); [Compose setup](self-hosting.md) or script settings (`instance.env`): [deploy/instance.env.example](../deploy/instance.env.example); how the environment marker and local-only mode came about: [decisions.md](decisions.md) (D54).
+Every setting the writer, the MCP server and the public reader read, with defaults. How to obtain the credentials: [provisioning.md](provisioning.md); [Compose setup](self-hosting.md); how the environment marker and local-only mode came about: [decisions.md](decisions.md) (D54).
 
 Values are plain environment variables (the writer, the MCP server) or Worker bindings, secrets and variables (the reader). Never commit them: they live in mode-600 env files on the host and reach the processes at runtime only.
 
@@ -16,7 +16,7 @@ The standalone Compose files explicitly set sync to `off`. The table gives appli
 | `WAYPOINT_SYNC` | no | `on` | `on` or `off`. `off` is [local-only mode](#local-only-mode), in dev or prod. |
 | `WAYPOINT_DATA_DIR` | no | `~/.local/share/waypoint/<WAYPOINT_ENV>` | Local DB, queue, blob cache and the data-directory lock. `~` and `~/` expand to the home directory. The image defaults to `/data` (see below). |
 | `WAYPOINT_BASE_URL` | with sync on | `http://127.0.0.1:<port>` when sync is off | The writer's own URL, as agents and browsers reach it (for example the tailnet HTTPS name). For `-p 127.0.0.1:9000:7410`, set `WAYPOINT_BASE_URL=http://127.0.0.1:9000`. Used in returned URLs, MCP snippets and the viewer's CSRF origin checks. An HTTP(S) URL without credentials, query or fragment. |
-| `WAYPOINT_PORT` | no | `7410` | Port to listen on. Inside the Compose deployment it's fixed at `7410`; set `WAYPOINT_HOST_PORT` in `.env` or `WRITER_HOST_PORT` in the script’s `instance.env` ([self-hosting](self-hosting.md)). |
+| `WAYPOINT_PORT` | no | `7410` | Port to listen on. Inside the Compose deployment it's fixed at `7410`; set `WAYPOINT_HOST_PORT` in `.env` ([self-hosting](self-hosting.md)). |
 | `WAYPOINT_HOST` | no | `127.0.0.1` | The image defaults to `0.0.0.0`. Address to listen on: an IPv4 or IPv6 literal. Keep the default outside containers and expose the writer through a proxy or sidecar. The loopback file `docker/compose.yaml` sets `0.0.0.0` inside the container so Docker can publish the port (on the host's `127.0.0.1` by default); the Tailscale file sets `127.0.0.1` again, because the sidecar's Serve reaches it on the shared loopback. The writer has no login, so never publish it beyond a network you trust ([trust model](trust-model.md)). |
 | `WAYPOINT_PUBLIC_BASE_URL` | no | unset (sharing off) | The public reader's origin, used to build share-link URLs. Same URL rules as `WAYPOINT_BASE_URL`. |
 | `WAYPOINT_SHARE_TOKEN_KEY` | no (secret) | unset | 32 random bytes, base64url (43 characters); derives every share token (D50). Needed to create links and show their URLs. Never echoed in errors. |
@@ -24,7 +24,7 @@ The standalone Compose files explicitly set sync to `off`. The table gives appli
 | `WAYPOINT_MAX_BLOB_MB` | no | `50` | Largest single file, in MB. |
 | `WAYPOINT_MAX_FILES` | no | `2000` | Most files in one revision. |
 | `WAYPOINT_MAX_REVISION_MB` | no | `500` | Largest total revision size, in MB. |
-| `WAYPOINT_RERENDER` | no | `auto` | `auto` or `off`. `auto`: after a renderer upgrade, the writer re-renders stale renditions in the background ([architecture](architecture.md#background-re-rendering), D89). `off` only counts them, for `/api/status`, and leaves re-rendering to `upgrade.sh rerender`'s stop-and-render path. Releases before the background rerender ignore this key, so a rollback needs no change to the env file. **With more than one writer, set `off` on every writer but one:** two writers re-rendering at once duplicate the work, and can store different outputs under one rendition key (the same bytes stored under MIME types that render differently), where one writer's row stands and a file may show another MIME type's view. It fails nothing (D90; [multiple writers](write-path-and-sync.md#multiple-writers)). |
+| `WAYPOINT_RERENDER` | no | `auto` | `auto` or `off`. `auto`: after a renderer upgrade, the writer re-renders stale renditions in the background ([architecture](architecture.md#background-re-rendering), D89). `off` only counts them, for `/api/status`, and leaves re-rendering to the offline `rerender` command. Releases before the background rerender ignore this key, so a rollback needs no change to the env file. **With more than one writer, set `off` on every writer but one:** two writers re-rendering at once duplicate the work, and can store different outputs under one rendition key (the same bytes stored under MIME types that render differently), where one writer's row stands and a file may show another MIME type's view. It fails nothing (D90; [multiple writers](write-path-and-sync.md#multiple-writers)). |
 | `WAYPOINT_RERENDER_DELAY_MINUTES` | no | `45` | How long after the writer starts the background rerender waits before rendering, in minutes; `0` starts at once. `POST /api/rerender/start` ends the wait early. |
 | `WAYPOINT_RERENDER_SETTLED_DAYS` | no | `30` | A collection whose latest revision is older than this many days, with no open share link, is settled: its stale renditions come after the others in their tier. It only lowers priority. |
 | `WAYPOINT_BUILD_SHA` | no | unset | The git commit of the build, reported as `sha` on `/healthz` and `/api/status`. The writer image sets it from the `WAYPOINT_BUILD_SHA` build arg; anything but 7 to 40 hex digits reads as unset. |
@@ -57,7 +57,7 @@ All of these are read only when `WAYPOINT_SYNC` is `on`. The names keep their `R
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `WAYPOINT_BUILD_SHA` | empty | Baked into the image as the `WAYPOINT_BUILD_SHA` env var. `deploy/upgrade.sh current-checkout` passes `git rev-parse HEAD`; a release deploy checks that the image reports the release's commit. |
+| `WAYPOINT_BUILD_SHA` | empty | Baked into the image as the `WAYPOINT_BUILD_SHA` env var. The release workflow checks the reported commit. |
 | `WAYPOINT_BUILD_VERSION` | empty | Release version for the `org.opencontainers.image.version` label. |
 
 The runtime version comes from the root `package.json` (`WAYPOINT_VERSION` in `@waypoint/core`, kept equal by a test), so every image and bundle knows it without a build argument.
@@ -127,7 +127,7 @@ Set in the agent's MCP config, not on the writer.
 
 ## Public reader (Cloudflare Worker)
 
-The [deployment container](#reader-deployment-container) sends code and secrets together. With the alternative script, secrets are uploaded with `wrangler secret bulk`; bindings come from the Wrangler config `deploy/upgrade.sh` generates for each reader target.
+The [deployment container](#reader-deployment-container) sends code and secrets together.
 
 | Name | Kind | Required | Meaning |
 |---|---|---|---|
@@ -140,11 +140,11 @@ The [deployment container](#reader-deployment-container) sends code and secrets 
 | `WAYPOINT_S3_ENDPOINT` | secret or variable | no | S3-compatible endpoint, as for the writer (path-style). |
 | `WAYPOINT_S3_REGION` | secret or variable | no (`auto`) | SigV4 signing region, as for the writer. |
 | `RAW_CAP_KEY` | secret | yes | 32 random bytes, base64url; derives raw-content capabilities (D40). |
-| `WAYPOINT_BUILD_SHA` | variable | no | The commit deployed. The deployer sets it from image build metadata. The alternative `deploy/upgrade.sh` sets it with `wrangler deploy --var`, so a rollback restores the old value. Reported in `X-Waypoint-Sha`. |
+| `WAYPOINT_BUILD_SHA` | variable | no | The commit deployed. The deployer sets it from image build metadata. Reported in `X-Waypoint-Sha`. |
 | `TOKEN_MISS_LIMITER` | Rate Limiting binding | no | Counts denials and deep health probes per IP; missing skips rate limiting. |
 | `ACCESS_LOG` | Analytics Engine binding | no | Access log; missing skips logging. |
 
-`deploy/upgrade.sh` uploads the secrets from each reader target's secrets file: every key in the table marked secret, only those that are set. The bindings' names and limits come from `apps/reader/wrangler.jsonc`; the dataset and rate-limit namespace come from the target in `instance.env` ([deploy/README.md](../deploy/README.md#public-reader-workers)).
+Binding names and limits come from `apps/reader/wrangler.jsonc`. Set the dataset and rate-limit namespace on the deployment container.
 
 ## Version reporting
 

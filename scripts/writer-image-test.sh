@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercise the built image without Compose or upgrade.sh.
+# Exercise the built image directly.
 set -euo pipefail
 image="${1:?pass the writer image}"
 work="$(mktemp -d)"

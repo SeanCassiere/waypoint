@@ -19,7 +19,7 @@ body:
         - Public reader (Cloudflare Worker, share links)
         - MCP server or launcher
         - Markdown rendering
-        - Deploying (upgrade.sh, Compose, release bundle)
+        - Deploying (Docker images, Compose)
         - Docs
         - Other
     validations:
@@ -65,5 +65,5 @@ body:
     id: logs
     attributes:
       label: Logs and output
-      description: For example `upgrade.sh compose logs --tail=100 writer`, the `upgrade.sh` output, or the MCP server's stderr. Redact anything secret.
+      description: For example `docker compose logs --tail=100 writer`, the reader deployer logs, or the MCP server's stderr. Redact anything secret.
       render: text

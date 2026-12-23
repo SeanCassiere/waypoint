@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Renders the Wrangler config for one reader target of instance.env (deploy/upgrade.sh).
+// Renders the Wrangler config for one reader target.
 //
 //   node reader-config.mjs --template <wrangler.jsonc> --main <built worker .js> --name <worker>
 //     --domain <hostname> --dataset <analytics engine dataset> --ratelimit-namespace <id>
@@ -10,7 +10,7 @@
 // custom domain, the Analytics Engine dataset and the rate-limit namespace. The output deploys the
 // prebuilt Worker as is (`no_bundle`), with Worker Previews off, and `workers.dev` off unless the
 // target turns it on. JSON goes to stdout; nothing else does. Plain JavaScript with JSDoc types,
-// so it runs on the deploy host with nothing but Node.
+// so it runs in the deployment image with nothing but Node.
 import { readFileSync, realpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -109,7 +109,9 @@ const PATTERNS = {
 export function renderReaderConfig(template, target) {
   for (const key of Object.keys(template))
     if (!TEMPLATE_KEYS.has(key))
-      throw new Error(`template key ${key} isn't handled; update deploy/lib/reader-config.mjs`);
+      throw new Error(
+        `template key ${key} isn't handled; update apps/reader-deploy/reader-config.mjs`,
+      );
   if (typeof template.compatibility_date !== "string")
     throw new Error("template has no compatibility_date");
   const dataset = only(template, "analytics_engine_datasets");

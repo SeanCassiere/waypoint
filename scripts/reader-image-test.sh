@@ -13,6 +13,9 @@ check_reader() {
   -e RAW_CAP_KEY=offline "$@" "$image" check
 }
 check_reader
+check_reader -e READER_DOMAIN=dev.example.test -e READER_WORKER=reader-dev \
+  -e READER_DATASET=access_dev -e READER_RATELIMIT_NAMESPACE=1001 -e READER_WORKERS_DEV=true \
+  -e R2_ACCOUNT_ID= -e WAYPOINT_S3_ENDPOINT=https://storage.example.test -e WAYPOINT_S3_REGION=test
 # Check the exact output, including stderr, so failures cannot echo values.
 if output="$(check_reader -e TURSO_READONLY_TOKEN= 2>&1)"; then exit 1; fi
 [[ "$output" == "Reader deployment: Settings: missing TURSO_READONLY_TOKEN" ]]

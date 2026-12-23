@@ -113,6 +113,6 @@ what needs care. The specs are in [docs/](docs/), starting with the [glossary](d
 ## Releases
 
 Maintainers cut releases by merging release-please's release PR; it publishes the writer image,
-the deploy bundle and their build provenance attestations. Merging any other PR deploys nothing:
+the reader deployment image and their build provenance attestations. Merging any other PR deploys nothing:
 instances deploy releases. Contributors don't need to do anything beyond a conventional PR title.
 Details: [docs/releasing.md](docs/releasing.md).

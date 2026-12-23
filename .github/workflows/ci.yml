@@ -37,10 +37,7 @@ jobs:
       # (`pnpm core:guard`). Workspace packages' types come from source (the `@waypoint/source`
       # export condition), so nothing is built.
       - run: pnpm lint
-      # Every shell script (deploy tooling, CI helpers). shellcheck comes with the runner image.
-      - run: shellcheck -x deploy/*.sh deploy/lib/*.sh scripts/*.sh
-      # No tracked file may name a particular instance (hosts, domains, machines, accounts): deploy
-      # tooling takes them from instance.env, docs use example values (scripts/check-owner-strings.sh).
+      - run: shellcheck -x scripts/*.sh
       - run: bash scripts/check-owner-strings.sh
       # Every job of every workflow here runs on a GitHub-hosted runner: the workflows are parsed as
       # YAML, and a `self-hosted` label, custom label, runner group, dynamic matrix or other
@@ -70,9 +67,7 @@ jobs:
       - run: pnpm test
         env:
           TURSODB_BIN: ${{ github.workspace }}/.tools/turso_cli-x86_64-unknown-linux-gnu/tursodb
-  # Builds the reader (Wrangler's dry-run bundle) and the packages it bundles with plain
-  # `pnpm --filter`, without turbo or its cache, like deploy/upgrade.sh does, so it doesn't get
-  # the cache credentials. Then upgrade.sh's dry run against a scratch instance.
+  # Check the standalone reader build without the remote cache.
   build-reader:
     runs-on: ubuntu-latest
     env:
@@ -81,15 +76,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
-      # The same build deploy/upgrade.sh runs before uploading the reader from a checkout.
       - run: pnpm --filter "@waypoint/reader..." build
       - run: du -h apps/reader/dist/index.js || true
-      # upgrade.sh --dry-run with two reader targets: generated Wrangler configs validated by
-      # `wrangler deploy --dry-run`, the deploy steps against a stand-in Wrangler, a failed smoke
-      # test that must roll back, and instance files that must be refused.
-      - run: bash scripts/deploy-dry-run.sh
-  # Catches Dockerfile breakage before it reaches the deploy runner (the Dockerfile prunes the
-  # workspace to the writer and the MCP package with `turbo prune`, so new packages need no edit).
+  # Build and exercise both production images.
   # The image always builds from source and never uses the remote cache: the Dockerfile turns off
   # turbo's caches, and this job doesn't get the cache credentials.
   build-writer-image:
@@ -99,8 +88,9 @@ jobs:
       TURBO_REMOTE_CACHE_SIGNATURE_KEY: ""
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # With the build argument the release images get (release.yml), checked in the image, as are
-      # the license and third-party notices the image ships (docs/decisions.md D57).
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
       - name: Build writer image
         run: |
           docker build -f apps/writer/Dockerfile --build-arg "WAYPOINT_BUILD_SHA=$GITHUB_SHA" -t waypoint-writer:ci .
@@ -108,30 +98,19 @@ jobs:
             | grep -qx "WAYPOINT_BUILD_SHA=$GITHUB_SHA"
           docker run --rm -i --entrypoint sh waypoint-writer:ci -c \
             'cmp /app/LICENSE - && test -s /app/THIRD_PARTY_NOTICES.md' < LICENSE
+          base="$(git merge-base HEAD origin/main)"
+          if [[ "$base" == "$GITHUB_SHA" ]]; then base="$(git rev-parse HEAD^)"; fi
+          base_dir="$(mktemp -d)"
+          trap 'rm -rf "$base_dir"' EXIT
+          git archive "$base" | tar -x -C "$base_dir"
+          docker build -f "$base_dir/apps/writer/Dockerfile" --build-arg "WAYPOINT_BUILD_SHA=$base" -t waypoint-writer:base "$base_dir"
           bash scripts/writer-image-test.sh waypoint-writer:ci
+          bash scripts/compose-test.sh waypoint-writer:base waypoint-writer:ci "$base" "$GITHUB_SHA"
       - name: Build and start reader deployer
         run: |
           docker build -f apps/reader-deploy/Dockerfile --build-arg "WAYPOINT_BUILD_SHA=$GITHUB_SHA" -t waypoint-reader-deploy:ci .
           bash scripts/reader-image-test.sh waypoint-reader-deploy:ci
           docker run --rm --network none --entrypoint node waypoint-reader-deploy:ci --test deploy.test.ts
-  # The adopter install path, for real: deploy/upgrade.sh installs the writer from the merge base's
-  # image, upgrades to this commit (current-checkout), rolls back and forward again against the
-  # same data directory, rolls back a broken image and an interrupted deploy, keeps the last
-  # verified writer as the rollback target after a deploy killed in its external health gate,
-  # re-renders, and rolls back a reader deploy killed midway (against a stand-in Wrangler;
-  # upgrade.sh builds the reader, so the workspace is installed).
-  install-test:
-    runs-on: ubuntu-latest
-    env:
-      TURBO_TOKEN: ""
-      TURBO_REMOTE_CACHE_SIGNATURE_KEY: ""
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The merge base with main (the "old" writer) must be in the clone.
-          fetch-depth: 0
-      - uses: ./.github/actions/setup
-      - run: bash scripts/install-test.sh
   mcp-smoke:
     runs-on: ubuntu-latest
     steps:
@@ -169,10 +148,7 @@ jobs:
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps --only-shell chromium
       - run: pnpm test:browser:reader
-  # The release pipeline, without publishing anything: actionlint on every workflow and the ops
-  # template, the release-please config, the release bundle (scripts/build-release-bundle.sh) and
-  # upgrade.sh's release mode against a fake release with stand-in attestations
-  # (scripts/release-dry-run.sh). The reader is built with plain pnpm, as the release does.
+  # Check the release workflow and recovery paths without publishing.
   release-dry-run:
     runs-on: ubuntu-latest
     env:
@@ -181,7 +157,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
-      - run: pnpm --filter "@waypoint/reader..." build
       - run: bash scripts/release-dry-run.sh
   ci-ok:
     if: always()
@@ -192,7 +167,6 @@ jobs:
         test,
         build-reader,
         build-writer-image,
-        install-test,
         mcp-smoke,
         browser-viewer,
         browser-reader,

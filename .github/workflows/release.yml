@@ -8,19 +8,15 @@ name: Release
 #                on each architecture (writer health check and offline reader deployment)
 #   image        the multi-arch indexes for waypoint-writer and waypoint-reader-deploy (X.Y.Z, X.Y, latest,
 #                sha-<commit>), with build provenance attestations on both digests
-#   reader       the reader Worker build
-#   bundle       waypoint-deploy-X.Y.Z.tgz (scripts/build-release-bundle.sh, naming the image's
-#                digest), attested and attached to the release
-#   dispatch     starts the deploy workflow of the ops repository, if one is configured
 #
 # Publish mode (workflow_dispatch with publish_tag=vX.Y.Z, D61) publishes a release that exists but
 # was never published, when release-please can't create it: the release-please job then runs no
 # release-please, only scripts/release-publish-check.sh, which checks the release, its tag and its
 # commit and sets the same outputs, and the publishing jobs run exactly as for a new release.
 #
-# Nothing here uses the Turborepo remote cache: no TURBO_* credentials are set, the Dockerfile turns
-# turbo's caches off, and the reader builds with plain `pnpm --filter`. Every third-party action is
-# pinned by commit; every job gets only the permissions it needs.
+# Nothing here uses the Turborepo remote cache: no TURBO_* credentials are set, both Dockerfiles
+# disable Turbo caching, and every third-party action is pinned by commit. Each job gets only
+# the permissions it needs.
 on:
   push:
     branches: [main]
@@ -37,7 +33,7 @@ on:
         required: false
         default: ""
       republish:
-        description: "With publish_tag: publish it again even though it has its bundle (rarely right; see docs/releasing.md)"
+        description: "With publish_tag: allow replacing published image tags (see docs/releasing.md)"
         type: boolean
         required: false
         default: false
@@ -51,18 +47,19 @@ jobs:
   # Creates the GitHub release and tag when a release PR was merged, and nothing else: the release
   # PR is the next job's. Kept apart so that a failure opening or updating the PR (for instance with
   # "Allow GitHub Actions to create and approve pull requests" off) can't fail this job and skip
-  # the publishing jobs, which would leave a release without its image or bundle (a re-run of
+  # the publishing jobs, which would leave a release without its images (a re-run of
   # release-please doesn't report an existing release again).
   #
   # In publish mode (publish_tag set) it runs no release-please: scripts/release-publish-check.sh,
   # from the run's own commit (the head of main), checks that the tag names a published release
-  # that is the newest, has no bundle yet (unless republish), and whose commit is the X.Y.Z release
+  # that is the newest, has no image tags yet (unless republish), and whose commit is the X.Y.Z release
   # commit on main's first-parent line, and only then sets the same outputs. The publishing jobs
   # can't tell the two modes apart.
   release-please:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
+      packages: read # check existing tags in publish mode
       contents: write # the release and its tag
       pull-requests: write # labelling the merged release PR as released
       issues: write # the labels
@@ -247,8 +244,6 @@ jobs:
       packages: write
       id-token: write # signing the attestation
       attestations: write
-    outputs:
-      digest: ${{ steps.index.outputs.writer_digest }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -289,7 +284,7 @@ jobs:
               "${sources[@]}"
             digest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)"
             [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::unexpected index digest: $digest"; exit 1; }
-            # Both platforms, each built from the release commit (upgrade.sh checks the same).
+            # Both platforms, each built from the release commit.
             platforms="$(docker buildx imagetools inspect "$IMAGE@$digest" --raw \
               | jq -r '[.manifests[].platform | "\(.os)/\(.architecture)"] | sort | join(" ")')"
             [[ "$platforms" == "linux/amd64 linux/arm64" ]] || { echo "::error::the index holds $platforms"; exit 1; }
@@ -299,8 +294,7 @@ jobs:
             echo "${kind}_digest=$digest" >> "$GITHUB_OUTPUT"
             echo "Published $IMAGE:$VERSION at $digest" >> "$GITHUB_STEP_SUMMARY"
           done
-      # The index digest is what instances pull (upgrade.sh, from the bundle's IMAGE_DIGEST) and
-      # verify with `gh attestation verify oci://<image>@<digest>`.
+      # Attest both multi-platform indexes.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
@@ -316,118 +310,3 @@ jobs:
           push-to-registry: true
           # Storage records exist only for organization-owned repositories.
           create-storage-record: false
-
-  reader:
-    needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.release-please.outputs.sha }}
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      # The same build as upgrade.sh's from a checkout: plain pnpm, no turbo cache.
-      - run: pnpm --filter "@waypoint/reader..." build
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: reader-worker
-          path: apps/reader/dist/index.js
-          if-no-files-found: error
-          retention-days: 7
-
-  # Assembles, checks, attests and uploads the bundle. It runs no package code (the reader was
-  # built in its own job without write access), only the bundle script and pinned actions.
-  bundle:
-    needs: [release-please, image, reader]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write # the release asset
-      id-token: write # signing the attestation
-      attestations: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.release-please.outputs.sha }}
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: reader-worker
-          path: release-reader
-      # Also fails if any file names the owner's instance (scripts/check-owner-strings.sh).
-      - id: build
-        name: Build the bundle
-        env:
-          VERSION: ${{ needs.release-please.outputs.version }}
-          SHA: ${{ needs.release-please.outputs.sha }}
-          DIGEST: ${{ needs.image.outputs.digest }}
-        run: |
-          set -euo pipefail
-          tgz="$(bash scripts/build-release-bundle.sh --out release-out --version "$VERSION" --sha "$SHA" \
-            --image-digest "$DIGEST" --reader release-reader/index.js)"
-          echo "tgz=$tgz" >> "$GITHUB_OUTPUT"
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: ${{ steps.build.outputs.tgz }}
-      - name: Attach it to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.release-please.outputs.tag_name }}
-          TGZ: ${{ steps.build.outputs.tgz }}
-        run: gh release upload "$TAG" "$TGZ" "$TGZ.sha256" --repo "$GITHUB_REPOSITORY" --clobber
-
-  # Starts the deploy workflow of a private ops repository (deploy/ops/deploy.yml.example), which
-  # resolves the latest release itself and verifies it before deploying. Configured with the
-  # variables DEPLOY_DISPATCH_REPO (owner/repo), DEPLOY_DISPATCH_WORKFLOW (default deploy.yml) and
-  # DEPLOY_APP_CLIENT_ID, and the `release` environment's secret DEPLOY_APP_PRIVATE_KEY: a GitHub
-  # App that can only dispatch workflows in that repository. Without DEPLOY_DISPATCH_REPO (forks,
-  # instances that deploy by hand) the job is skipped.
-  dispatch:
-    needs: [release-please, image, bundle]
-    if: needs.release-please.outputs.release_created == 'true' && vars.DEPLOY_DISPATCH_REPO != ''
-    runs-on: ubuntu-latest
-    environment: release
-    permissions:
-      contents: read # the target check's script
-    steps:
-      # Only the script the next step runs (scripts/release-dry-run.sh tests it).
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.release-please.outputs.sha }}
-          persist-credentials: false
-          sparse-checkout: scripts/release-dispatch-target.sh
-          sparse-checkout-cone-mode: false
-      - id: target
-        name: Check the target
-        env:
-          REPO: ${{ vars.DEPLOY_DISPATCH_REPO }}
-          WORKFLOW: ${{ vars.DEPLOY_DISPATCH_WORKFLOW || 'deploy.yml' }}
-        run: bash scripts/release-dispatch-target.sh
-      - id: app
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          client-id: ${{ vars.DEPLOY_APP_CLIENT_ID }}
-          private-key: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}
-          owner: ${{ steps.target.outputs.owner }}
-          repositories: ${{ steps.target.outputs.name }}
-          permission-actions: write
-      # No inputs: the ops workflow deploys the latest release, after verifying it.
-      - name: Dispatch the deploy
-        env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-          REPO: ${{ steps.target.outputs.owner }}/${{ steps.target.outputs.name }}
-          WORKFLOW: ${{ steps.target.outputs.workflow }}
-        run: |
-          set -euo pipefail
-          for attempt in 1 2 3 4 5; do
-            if gh api --method POST "repos/$REPO/actions/workflows/$WORKFLOW/dispatches" -f ref=main; then
-              echo "Dispatched $WORKFLOW in $REPO" >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-            echo "::warning::dispatch attempt $attempt failed"
-            sleep $((attempt * 15))
-          done
-          echo "::error::couldn't dispatch $WORKFLOW in $REPO; run it by hand"
-          exit 1
