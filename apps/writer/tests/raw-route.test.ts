@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 import { BlobStore } from "../src/blob-store.ts";
 import type { Config } from "../src/config.ts";
@@ -166,5 +166,34 @@ describe("raw route downloads (RX-06)", () => {
     expect(download.status).toBe(plain.status);
     expect([...download.headers]).toEqual([...plain.headers]);
     expect(await download.text()).toBe(await plain.text());
+  });
+});
+describe("HEAD on stored files", () => {
+  it("closes the blob it opened, on the raw and API routes", async () => {
+    // Larger than a read stream's buffer, so an abandoned stream never reaches its end and closes.
+    const text = "x".repeat(512 * 1024);
+    const result = await ingest.create({
+      title: "Large",
+      files: [await stored("large.txt", text, "text/plain")],
+    });
+    const publicId = result.url.split("/r/")[1]?.split("/")[0];
+    const streams: Readable[] = [];
+    const open = blobs.open.bind(blobs);
+    vi.spyOn(blobs, "open").mockImplementation((hash) => {
+      const stream = open(hash);
+      streams.push(stream);
+      return stream;
+    });
+    for (const path of [
+      `/raw/r/${publicId}/large.txt`,
+      `/api/revisions/${result.revision_id}/files/large.txt`,
+    ]) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Two routes, checked in order.
+      const head = await app.request(path, { method: "HEAD" });
+      expect(head.status).toBe(200);
+      expect(head.headers.get("content-length")).toBe(String(text.length));
+      expect(head.body).toBeNull();
+    }
+    await vi.waitFor(() => expect(streams.map((stream) => stream.closed)).toEqual([true, true]));
   });
 });
