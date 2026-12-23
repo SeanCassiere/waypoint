@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.5](https://github.com/SeanCassiere/waypoint/compare/v0.10.4...v0.10.5) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** stop HEAD requests leaking file handles with hono 5.0.5 ([#211](https://github.com/SeanCassiere/waypoint/issues/211)) ([e30a1ce](https://github.com/SeanCassiere/waypoint/commit/e30a1ce096c166637a53427b12192ec05dc248f9))
+
 ## [0.10.4](https://github.com/SeanCassiere/waypoint/compare/v0.10.3...v0.10.4) (2026-12-21)
 
 
