@@ -48,6 +48,7 @@ function fixture(t: TestContext) {
     const url = new URL(input);
     assert.equal(options.redirect, "error");
     if (url.host === "db.example.test") {
+      assert.equal(url.pathname, "/v3/pipeline");
       assert.equal(options.headers.authorization, "Bearer read-only");
       assert.match(options.body, /SELECT id FROM schema_migrations/);
       return Response.json({
@@ -195,7 +196,11 @@ await test("a replacement image skips an interrupted predecessor and a restored 
   assert.equal(await run(), "rolled back");
   assert.equal(state.live, verified);
   build.version = "1.0.0";
+  assert.equal(await run(), "waiting for restored reader");
+  assert.equal(state.live, verified);
+  assert.ok(state.triggers);
+  state.healthy = true;
   assert.equal(await run(), undefined);
   assert.equal(state.live, verified);
-  assert.equal(state.triggers, undefined);
+  assert.ok(state.triggers);
 });

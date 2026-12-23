@@ -41,7 +41,7 @@ async function request(url: string | URL, options: RequestInit = {}) {
 export async function ready(secrets: Secrets) {
   const url = new URL(secrets.TURSO_DATABASE_URL.replace(/^libsql:/, "https:"));
   if (url.protocol !== "https:" || url.username || url.password) throw Error();
-  const response = await request(new URL("/v2/pipeline", url), {
+  const response = await request(new URL("/v3/pipeline", url), {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -49,7 +49,15 @@ export async function ready(secrets: Secrets) {
     },
     body: JSON.stringify({
       requests: [
-        { type: "execute", stmt: { sql: "SELECT id FROM schema_migrations" } },
+        {
+          type: "execute",
+          stmt: {
+            sql: "SELECT id FROM schema_migrations",
+            want_rows: true,
+            args: [],
+            named_args: [],
+          },
+        },
         { type: "close" },
       ],
     }),
@@ -183,8 +191,10 @@ export async function reconcile({
   const settled =
     marker && (live.state === "verified " + marker[1] || live.state?.startsWith("rollback "));
   const resume = marker?.[1] === key;
-  if (resume && settled) return undefined;
-  const previous = marker && !settled ? marker[2] : live.id;
+  if (resume && live.state === verified) return undefined;
+  // Rolling back code cannot restore custom domains. When the operator goes
+  // back to that build, repair triggers and probe it without rolling back again.
+  const previous = marker && !settled ? marker[2] : resume ? null : live.id;
   const message = prefix + (previous || "-");
   let uploadFailed = false;
   if (!resume) {
@@ -215,6 +225,7 @@ export async function reconcile({
     }
     await verify(0);
   } catch {
+    if (resume && settled) return "waiting for restored reader";
     if (!previous || previous === "-") return "waiting for first deployment";
     await unchanged();
     await cf.activate(previous, failed, true);
