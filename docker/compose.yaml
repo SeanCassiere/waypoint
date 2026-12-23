@@ -1,0 +1,48 @@
+# Standalone Waypoint. See docs/compose.md. The writer has no login.
+name: waypoint
+services:
+  writer:
+    image: ghcr.io/seancassiere/waypoint-writer:${WAYPOINT_VERSION:-latest}
+    user: "${WAYPOINT_UID:-1000}:${WAYPOINT_GID:-1000}"
+    volumes:
+      - ${WAYPOINT_DATA_HOST_DIR:-writer-data}:/data
+    ports:
+      - "127.0.0.1:${WAYPOINT_HOST_PORT:-7410}:7410"
+    environment:
+      WAYPOINT_ENV: ${WAYPOINT_ENV:-prod}
+      WAYPOINT_SYNC: "${WAYPOINT_SYNC:-off}"
+      WAYPOINT_BASE_URL: ${WAYPOINT_BASE_URL:-http://127.0.0.1:${WAYPOINT_HOST_PORT:-7410}}
+      WAYPOINT_PUBLIC_BASE_URL: ${WAYPOINT_PUBLIC_BASE_URL:-}
+      WAYPOINT_SHARE_TOKEN_KEY: ${WAYPOINT_SHARE_TOKEN_KEY:-}
+      TURSO_DATABASE_URL: ${TURSO_DATABASE_URL:-}
+      TURSO_AUTH_TOKEN: ${TURSO_AUTH_TOKEN:-}
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET: ${R2_BUCKET:-}
+      WAYPOINT_S3_ENDPOINT: ${WAYPOINT_S3_ENDPOINT:-}
+      WAYPOINT_S3_REGION: ${WAYPOINT_S3_REGION:-auto}
+      WAYPOINT_RERENDER: "${WAYPOINT_RERENDER:-auto}"
+      WAYPOINT_RERENDER_DELAY_MINUTES: "${WAYPOINT_RERENDER_DELAY_MINUTES:-45}"
+      WAYPOINT_RERENDER_SETTLED_DAYS: "${WAYPOINT_RERENDER_SETTLED_DAYS:-30}"
+      WAYPOINT_QUEUE_GIVE_UP_HOURS: "${WAYPOINT_QUEUE_GIVE_UP_HOURS:-72}"
+      WAYPOINT_MAX_BLOB_MB: "${WAYPOINT_MAX_BLOB_MB:-50}"
+      WAYPOINT_MAX_FILES: "${WAYPOINT_MAX_FILES:-2000}"
+      WAYPOINT_MAX_REVISION_MB: "${WAYPOINT_MAX_REVISION_MB:-500}"
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 1g
+    cpus: 1.5
+    pids_limit: 512
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  # A future reader-deploy service will use the same WAYPOINT_VERSION.
+
+volumes:
+  writer-data:
