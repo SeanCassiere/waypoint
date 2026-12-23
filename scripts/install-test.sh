@@ -501,6 +501,25 @@ before="$(container)"
 up current-checkout
 [[ "$(container)" == "$before" ]] || fail "a rerun after the sidecar change recreated the writer"
 
+step "standalone writer settings match except for networking"
+(
+  cd "$repo"
+  node --input-type=module <<'EOF'
+import { readFileSync } from "node:fs";
+import { deepStrictEqual } from "node:assert";
+import { parse } from "yaml";
+function shared(file) {
+  const writer = parse(readFileSync(file, "utf8")).services.writer;
+  delete writer.ports;
+  delete writer.network_mode;
+  delete writer.environment.WAYPOINT_HOST;
+  delete writer.environment.WAYPOINT_BASE_URL;
+  return writer;
+}
+deepStrictEqual(shared("docker/compose.yaml"), shared("docker/compose.tailscale.yaml"));
+EOF
+)
+
 step "standalone Compose in an empty directory"
 mkdir "$work/standalone"
 cp "$repo/docker/compose.yaml" "$work/standalone/"
@@ -534,6 +553,7 @@ read_note
 curl -fsS "http://127.0.0.1:$port/healthz" | grep -q "$old_sha"
 fresh up -d --wait --pull never --force-recreate --no-deps writer
 read_note
+curl -fsS "http://127.0.0.1:$port/healthz" | grep -q "$new_sha"
 
 step "cloud settings from a private file and stack variables"
 (
@@ -549,7 +569,7 @@ R2_SECRET_ACCESS_KEY=fixture
 R2_BUCKET=example
 EOF
   check_cloud() {
-    fresh "$@" run --rm --no-deps --pull never writer node -e '
+    fresh "$@" run -T --rm --no-deps --pull never writer node -e '
       const e = process.env;
       if (e.WAYPOINT_SYNC !== "on" || e.WAYPOINT_BASE_URL !== "https://writer.example.test" ||
           e.TURSO_DATABASE_URL !== "libsql://db.example.test" || e.TURSO_AUTH_TOKEN !== "fixture" ||
@@ -567,14 +587,28 @@ EOF
 fresh down --volumes
 
 step "take over the managed project and return it to upgrade.sh"
-cp "$repo/docker/compose.tailscale.yaml" "$work/standalone/"
+cp "$repo/docker/compose.tailscale.yaml" "$work/standalone/compose.yaml"
+# Exercise the real startup command with only containerboot stubbed out.
+printf '#!/bin/sh\nexec sleep 3600\n' > "$work/containerboot"
+chmod 755 "$work/containerboot"
+cat > "$work/config/mock.yaml" <<EOF
+services:
+  ts-waypoint:
+    image: $old_image
+    user: "0:0"
+    entrypoint: []
+    healthcheck:
+      disable: true
+    volumes:
+      - $work/containerboot:/usr/local/bin/containerboot:ro
+EOF
 docker_ exec -u 0 "$sidecar_after" touch /var/lib/tailscale/marker
 standalone() (
   cd "$work/standalone"
   export WAYPOINT_DATA_HOST_DIR="$work/data"
   export WAYPOINT_BASE_URL=https://writer.example.test
   docker_ compose -p "$name" --env-file "$work/config/writer.env" --env-file "$work/config/ts.env" \
-    -f compose.yaml -f compose.tailscale.yaml -f "$work/config/sidecar.yaml" "$@"
+    -f compose.yaml -f "$work/config/mock.yaml" "$@"
 )
 standalone config --format json | jq -e '.services.writer |
   (.ports // [] | length == 0) and .environment.WAYPOINT_HOST == "127.0.0.1"' >/dev/null
@@ -588,6 +622,38 @@ standalone up -d --wait --pull never --no-deps --force-recreate writer
 [[ "$(container)" != "$before" && "$(standalone ps -q ts-waypoint)" == "$sidecar" ]] || fail "writer-only recreation"
 [[ "$(docker_ inspect --format '{{.HostConfig.NetworkMode}}' "$(container)")" == "container:$sidecar" ]] || fail "wrong namespace"
 [[ "$(docker_ ps -q --filter "label=com.docker.compose.project=$name" --filter label=com.docker.compose.service=writer | wc -l)" == 1 ]] || fail "expected one writer"
+expect_data
+
+step "recreate the sidecar and writer from Docker inspection alone"
+# Mirror an updater using the local Engine API. No Compose files, container
+# filesystem copies or start hooks are available when it replaces a container.
+socket="${DOCKER_HOST:-$(docker_ context inspect --format '{{.Endpoints.docker.Host}}')}"
+[[ "$socket" == unix://* ]] || fail "inspection replay requires a local Docker socket"
+recreate() {
+  local id="$1" target="$2" network="$3" payload
+  payload="$(docker_ inspect "$id" | jq -c --arg network "$network" '
+    .[0] | .Config + {HostConfig: .HostConfig} |
+    if $network != "" then .HostConfig.NetworkMode = $network else . end')"
+  docker_ rm -f "$id" >/dev/null
+  printf '%s' "$payload" | curl -fsS --unix-socket "${socket#unix://}" \
+    -H 'Content-Type: application/json' --data-binary @- \
+    "http://localhost/containers/create?name=$target" | jq -er .Id
+}
+replacement="$(recreate "$sidecar" "$name-ts-waypoint-1" "")"
+docker_ start "$replacement" >/dev/null
+writer="$(recreate "$(container)" "$name-writer-1" "container:$replacement")"
+docker_ start "$writer" >/dev/null
+for _ in $(seq 60); do
+  [[ "$(docker_ inspect --format '{{.State.Health.Status}}' "$writer")" == healthy ]] && break
+  sleep 1
+done
+docker_ inspect "$writer" "$replacement" | jq -e --arg sidecar "$replacement" '
+  .[0].HostConfig.NetworkMode == ("container:" + $sidecar) and
+  .[0].State.Health.Status == "healthy" and
+  all(.[]; (.HostConfig.PortBindings // {} | length == 0))' >/dev/null
+docker_ exec "$replacement" test -f /var/lib/tailscale/marker
+docker_ exec "$replacement" cat /config/serve.json | jq -e --slurpfile expected "$repo/deploy/serve.json" '. == $expected[0]' >/dev/null
+docker_ exec "$replacement" node -e 'fetch("http://127.0.0.1:7410/healthz").then(r => process.exit(r.ok ? 0 : 1))'
 expect_data
 up current-checkout
 expect_build "$new_sha" "$new_version"

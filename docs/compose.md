@@ -1,6 +1,6 @@
 # Standalone Docker Compose
 
-Use Docker Compose 2.24 or newer. In an empty directory, replace `X.Y.Z` with a
+Use Docker Compose 2.24 or newer. Choose one file, either the host loopback setup below or [Tailscale](#tailscale). In an empty directory, replace `X.Y.Z` with a
 [release](https://github.com/SeanCassiere/waypoint/releases) containing these files.
 
 ```sh
@@ -31,19 +31,19 @@ An automatic updater may replace a container before it knows the new one is heal
 
 ## Tailscale
 
-Before starting, download the override alongside the base file. Compose loads
-this filename automatically. It removes the host port and binds the writer to
+Download this file instead of the host setup, using the same release URL above.
+It publishes no port and binds the writer to
 loopback in the Tailscale container's network namespace.
 
 ```sh
-curl -fsSL "$url/compose.tailscale.yaml" -o compose.override.yaml
+curl -fsSL "$url/compose.tailscale.yaml" -o compose.yaml
 ```
 
 Enable tailnet HTTPS, set `WAYPOINT_BASE_URL=https://waypoint.<tailnet>.ts.net`
 and supply `TS_AUTHKEY` for the first login. Set `WAYPOINT_TS_HOSTNAME` and
 `WAYPOINT_TS_EXTRA_ARGS` for a different hostname or tags. Keep the
-`waypoint_tailscale-state` volume. For Dockhand use a Git stack with both files
-in the same directory under the names above. Check that the stack includes
+`waypoint_tailscale-state` volume. Use this single file in Dockhand too.
+The sidecar writes its Serve configuration on every start. Check that the stack includes
 `ts-waypoint` and publishes no ports before deploying.
 
 ## Reuse an existing installation
@@ -57,7 +57,7 @@ to `WAYPOINT_DATA_HOST_DIR`, `WRITER_UID` and `WRITER_GID` to `WAYPOINT_UID` and
 `TAILSCALE_HOSTNAME` to `WAYPOINT_TS_HOSTNAME` and `TAILSCALE_TAGS=tag:example`
 to `WAYPOINT_TS_EXTRA_ARGS=--advertise-tags=tag:example`. Only `TS_AUTHKEY`
 comes from the sidecar file. Review custom overrides separately. Pass private files as Compose
-interpolation inputs, for example with the Tailscale override installed:
+interpolation inputs, for example with the Tailscale file:
 
 ```sh
 docker compose -p waypoint --env-file /path/to/writer.env --env-file /path/to/ts.env \
