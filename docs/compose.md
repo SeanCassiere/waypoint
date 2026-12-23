@@ -1,6 +1,7 @@
 # Standalone Docker Compose
 
-Use Docker Compose 2.24 or newer. Choose one file, either the host loopback setup below or [Tailscale](#tailscale). In an empty directory, replace `X.Y.Z` with a
+Use Docker Compose 2.24 or newer. Choose one file, either the host loopback
+setup below or [Tailscale](#tailscale). In an empty directory, replace `X.Y.Z` with a
 [release](https://github.com/SeanCassiere/waypoint/releases) containing these files.
 
 ```sh
@@ -32,8 +33,8 @@ An automatic updater may replace a container before it knows the new one is heal
 ## Tailscale
 
 Download this file instead of the host setup, using the same release URL above.
-It publishes no port and binds the writer to
-loopback in the Tailscale container's network namespace.
+It publishes no port and binds the writer to loopback in the Tailscale
+container's network namespace.
 
 ```sh
 curl -fsSL "$url/compose.tailscale.yaml" -o compose.yaml
@@ -43,7 +44,8 @@ Enable tailnet HTTPS, set `WAYPOINT_BASE_URL=https://waypoint.<tailnet>.ts.net`
 and supply `TS_AUTHKEY` for the first login. Set `WAYPOINT_TS_HOSTNAME` and
 `WAYPOINT_TS_EXTRA_ARGS` for a different hostname or tags. Keep the
 `waypoint_tailscale-state` volume. Use this single file in Dockhand too.
-The sidecar writes its Serve configuration on every start. Check that the stack includes
+The sidecar writes its Serve configuration on every start. Check that the
+stack includes
 `ts-waypoint` and publishes no ports before deploying.
 
 ## Reuse an existing installation

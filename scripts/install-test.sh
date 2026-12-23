@@ -9,7 +9,7 @@
 # sidecar's network namespace (the Tailscale overlay's layout) and an interruption right after
 # the sidecar is recreated, with the same data directory throughout.
 #
-# Needs Docker, and pnpm with the workspace installed (upgrade.sh builds the reader).
+# Needs a local Docker socket, curl, jq and pnpm with the workspace installed (upgrade.sh builds the reader).
 #
 #   scripts/install-test.sh [old-ref]
 #
@@ -633,7 +633,10 @@ recreate() {
   local id="$1" target="$2" network="$3" payload
   payload="$(docker_ inspect "$id" | jq -c --arg network "$network" '
     .[0] | .Config + {HostConfig: .HostConfig} |
-    if $network != "" then .HostConfig.NetworkMode = $network else . end')"
+    # A container joining another namespace inherits its hostname and ports.
+    if $network != "" then
+      del(.Hostname, .Domainname, .ExposedPorts) | .HostConfig.NetworkMode = $network
+    else . end')"
   docker_ rm -f "$id" >/dev/null
   printf '%s' "$payload" | curl -fsS --unix-socket "${socket#unix://}" \
     -H 'Content-Type: application/json' --data-binary @- \
