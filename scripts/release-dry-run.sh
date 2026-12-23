@@ -420,7 +420,7 @@ step "the owner-string check (scripts/check-owner-strings.sh)"
 # upstream repository and names that merely contain the host's (agent-10) pass. (The account IDs
 # it matches by hash aren't planted: that would name them.)
 probe="$work/owner-probe"
-for planted in "https://$owner.workers.dev" "$owner/waypoint-ops" "Turso org $owner" "share.ping""stash.com" \
+for planted in "https://$owner.workers.dev" "$owner/waypoint-private" "Turso org $owner" "share.ping""stash.com" \
   "waypoint.tail7a""ca06.ts.net" "the agent""-1 host" "agent""-1.example.test" "(agent""-1)" "team.cloudflare""access.com" "$owner/waypoint.github.io"; do
   rm -rf "$probe" && mkdir -p "$probe" && printf '%s\n' "$planted" > "$probe/doc.md"
   if bash "$repo/scripts/check-owner-strings.sh" "$probe" > /dev/null 2>&1; then fail "the owner-string check passed: $planted"; fi

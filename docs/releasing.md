@@ -2,13 +2,13 @@
 
 How Waypoint versions are cut and published, what a release contains, the repository settings and
 secrets it needs, how forks publish their own, and how a release reaches a deployment. Deploy a
-release with [Docker Compose](compose.md). See decision D93. Who can do
-what: [trust-model.md](trust-model.md#deploy-pipeline).
+release with [Docker Compose](compose.md). See decision D93 and the
+[trust model](trust-model.md#deploy-pipeline).
 
 Instances deploy releases, never merges: merging a pull request to `main` publishes and deploys
 nothing until the release PR that includes it is merged, and no workflow in this repository runs
-on a self-hosted runner (D58). CI's `release-dry-run` job tests everything in the release path
-that can run without publishing.
+on a self-hosted runner (D58). CI's `release-dry-run` job checks workflow syntax, release configuration,
+PR approval and recovery without publishing.
 
 ## Versions and the release PR
 

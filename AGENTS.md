@@ -101,7 +101,7 @@ Agent-facing usage guidance lives in the skill [skills/waypoint/SKILL.md](skills
 
 If you're asked to install, upgrade or operate a Waypoint instance (rather than change the code), follow [docs/self-hosting.md](docs/self-hosting.md) and the runbook [docs/compose.md](docs/compose.md), and the instance operator's own notes. In short:
 
-- Use the operator’s existing deployment method. With [Compose](docs/compose.md), preserve the project, mounts and settings. Check provenance and health and roll back manually if necessary. Never run global Docker cleanups (`docker system prune`, `docker image prune -a`, `docker volume prune`), never restart the Docker daemon or the host's Tailscale daemon, and never `docker compose down --volumes` with the Tailscale overlay (the state volume holds the node's identity).
+- Use the operator’s existing deployment method. With [Compose](docs/compose.md), preserve the project, mounts and settings. Check provenance and health and roll back manually if necessary. Never run global Docker cleanups (`docker system prune`, `docker image prune -a`, `docker volume prune`), never restart the Docker daemon or the host's Tailscale daemon, and never `docker compose down --volumes` with the Tailscale stack (the state volume holds the node's identity).
 - Never print, log, commit, or bake into images the contents of an instance's env files (by default in `~/.config/waypoint/`).
 
 ## Provisioning
