@@ -1,8 +1,7 @@
 # Operating a Waypoint instance
 
 The runbook for installing, upgrading, rolling back and operating a Waypoint instance with
-[`upgrade.sh`](upgrade.sh). Every instance, the maintainer's included, deploys through these files
-and nothing else; its own values live in one `instance.env` outside the repository. New to
+[`upgrade.sh`](upgrade.sh). For this method keep instance settings in one `instance.env` outside the repository. New to
 Waypoint? Start with [docs/self-hosting.md](../docs/self-hosting.md). What each setting means:
 [docs/configuration.md](../docs/configuration.md). Who can reach what: [docs/trust-model.md](../docs/trust-model.md).
 
@@ -35,6 +34,38 @@ Verifying releases needs the [GitHub CLI](https://cli.github.com) 2.102.0 or lat
 
 If your login session predates your `docker` group membership, `upgrade.sh` runs Docker through
 `sg docker`; no logout or daemon restart is needed.
+
+## First local install
+
+From the extracted bundle root, use a **new** configuration directory.
+These commands assume the default writer UID and GID of 1000 and a new
+data directory. For a different owner set `WRITER_UID` and `WRITER_GID`
+in the instance file and make those IDs the directory owner and group.
+
+```bash
+umask 077
+mkdir -p ~/.config
+mkdir ~/.config/waypoint
+```
+
+Stop if the directory already exists. Keep the existing settings intact.
+Otherwise create the two private files and deploy the bundled version.
+
+```bash
+set -C
+printf '%s\n' WAYPOINT_ENV=prod WAYPOINT_SYNC=off > ~/.config/waypoint/writer.env
+printf '%s\n' "DATA_DIR=$HOME/.local/share/waypoint/prod" WRITER_ENV_FILE=writer.env VERIFY_ATTESTATIONS=1 > ~/.config/waypoint/instance.env
+set +C
+./upgrade.sh validate && ./upgrade.sh "$(cat VERSION)"
+```
+
+Open <http://127.0.0.1:7410>. For Tailscale set `TAILSCALE=on` and supply
+the sidecar key and writer HTTPS URL. For sync start with a new data
+directory, `WAYPOINT_SYNC=on` and cloud credentials in the writer file.
+For sharing add [reader targets](#public-reader-workers) and the public URL
+and share key. See [instance.env.example](instance.env.example) for the
+script settings. In the commands below, replace `deploy/` with `./` when
+running from a bundle.
 
 ## The instance file
 

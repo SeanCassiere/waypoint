@@ -54,12 +54,8 @@ Another S3-compatible store works the same way through `WAYPOINT_S3_ENDPOINT` an
 - [ ] A zone for the reader's domain. The reader's hostname (for example `share.example.com`, and a
   separate one for dev) has no DNS record before its first deploy, and no zone rule (redirects, Bot
   Fight Mode, WAF) matches it.
-- [ ] A reader target per environment in `instance.env` (`READER_TARGETS`, then
-  `READER_<target>_WORKER`, `_DOMAIN`, `_SECRETS_FILE`, `_ANALYTICS_DATASET`,
-  `_RATELIMIT_NAMESPACE`). `upgrade.sh` deploys each Worker with a config generated from the
-  release's Wrangler template, with `workers_dev` and `preview_urls` off (D55), so it's reachable
-  only on its custom domain. Each Worker has:
-  - seven secrets from its secrets file, uploaded by `upgrade.sh` with `wrangler secret bulk`:
+- [ ] One [reader deployer](compose.md#deploy-a-cloudflare-reader) per environment, or a target in `instance.env` for the alternative script. Leave workers.dev disabled. Each Worker has:
+  - storage settings and secrets:
     `TURSO_DATABASE_URL`, `TURSO_READONLY_TOKEN`, `R2_ACCOUNT_ID` (or `WAYPOINT_S3_ENDPOINT`),
     `R2_READER_ACCESS_KEY_ID`, `R2_READER_SECRET_ACCESS_KEY`, `R2_BUCKET` and `RAW_CAP_KEY` (the
     per-environment HMAC key for raw capabilities). Blobs are read over the S3 API, **not** an R2
@@ -77,13 +73,18 @@ Another S3-compatible store works the same way through `WAYPOINT_S3_ENDPOINT` an
 - [ ] Optionally a tag for the writer's node, for example `tag:waypoint`, with yourself as its owner
   (`"tagOwners": {"tag:waypoint": ["autogroup:admin"]}`), and, if the policy isn't allow-all, access
   to it on `tcp:443`.
-- [ ] A single-use auth key (tagged, if you defined the tag) in `ts.env`. It's used only for the
+- [ ] A single-use auth key (tagged, if you defined the tag) in `TS_AUTHKEY`. It's used only for the
   sidecar's first login; the node's state then lives in the `<project>_tailscale-state` Docker
   volume (`TS_AUTH_ONCE=true`).
-- [ ] The writer reachable at `https://<TAILSCALE_HOSTNAME>.<tailnet>.ts.net` through its own
+- [ ] The writer reachable at `https://<WAYPOINT_TS_HOSTNAME>.<tailnet>.ts.net` through its own
   sidecar node, with no host port. The host's own Tailscale setup, if any, is untouched (D37).
 
 ## Deployment
+
+- [ ] Docker Engine 25+ and Compose 2.24+ with one [standalone file](self-hosting.md), protected settings and persistent storage.
+- [ ] [Backups, image updates and rollback](compose.md) tested.
+
+### Alternative deployment with upgrade.sh
 
 - [ ] **Docker** Engine and Compose 2.24+ on the host, the deploying user in the `docker` group
   (`upgrade.sh` uses `sg docker` when the login session predates it).
@@ -131,8 +132,8 @@ Another S3-compatible store works the same way through `WAYPOINT_S3_ENDPOINT` an
   ([provisioning.md](provisioning.md#part-3-ci-remote-cache)). Fork PRs and the writer image build
   run without it.
 - [ ] **Release settings** ([releasing.md](releasing.md#settings-and-secrets)): Actions may create
-  pull requests, branch protection on `main` requiring `ci-ok` only, the `waypoint-writer` package
-  public.
+  pull requests, branch protection on `main` requiring `ci-ok` only, both `waypoint-writer` and
+  `waypoint-reader-deploy` packages public.
 - [ ] **Deploy dispatch** (optional, D56): a GitHub App with Actions: write on the ops repository
   only, its key in the `release` environment, and the `DEPLOY_APP_CLIENT_ID` and
   `DEPLOY_DISPATCH_REPO` variables ([provisioning.md](provisioning.md#part-4-release-deploy-dispatch)).

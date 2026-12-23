@@ -2,7 +2,7 @@
 
 How Waypoint versions are cut and published, what a release contains, the repository settings and
 secrets it needs, how forks publish their own, and how a release reaches a deployment. Deploying a
-release: [deploy/README.md](../deploy/README.md). Why it works this way: decision D56. Who can do
+release: [Docker Compose](compose.md) or the [script runbook](../deploy/README.md). Why it works this way: decision D56. Who can do
 what: [trust-model.md](trust-model.md#deploy-pipeline).
 
 Instances deploy releases, never merges: merging a pull request to `main` publishes and deploys
@@ -195,10 +195,10 @@ All from the release commit, in the run that created the release:
 
 | Job | Publishes |
 |---|---|
-| `image-build` | The writer image (`apps/writer/Dockerfile`, `WAYPOINT_BUILD_SHA` = the release commit), built natively on `ubuntu-latest` (amd64) and `ubuntu-24.04-arm` (arm64) and pushed by digest. Always from source: no Turborepo cache. Each is then pulled by its digest and started on its own architecture (local-only, on a scratch data directory) until `/healthz` reports the release's version and commit, so an image whose native modules don't load (Turso's) fails the release before the index names it. |
-| `image` | The multi-arch index `ghcr.io/<owner>/waypoint-writer`, tagged `X.Y.Z`, `X.Y`, `latest` and `sha-<commit>`, after checking that it holds both platforms, each built from the release commit. A build provenance attestation on the **index digest** (actions/attest-build-provenance), stored by GitHub and pushed to the registry. |
+| `image-build` | The writer and [reader deployment image](#reader-deployment-image) (writer: `apps/writer/Dockerfile`, `WAYPOINT_BUILD_SHA` = the release commit), built natively on `ubuntu-latest` (amd64) and `ubuntu-24.04-arm` (arm64) and pushed by digest. Always from source: no Turborepo cache. Each writer runs locally until `/healthz` reports the release version and commit. Each deployer runs Wrangler offline with synthetic settings. |
+| `image` | The multi-arch indexes `ghcr.io/<owner>/waypoint-writer` and `ghcr.io/<owner>/waypoint-reader-deploy`, tagged `X.Y.Z`, `X.Y`, `latest` and `sha-<commit>`, after checking that each holds both platforms, each built from the release commit. A build provenance attestation on the **index digest** (actions/attest-build-provenance), stored by GitHub and pushed to the registry. |
 | `reader` | The reader Worker build, with read-only permissions (it runs the package installs). |
-| `bundle` | `waypoint-deploy-X.Y.Z.tgz` from [scripts/build-release-bundle.sh](../scripts/build-release-bundle.sh), naming the image's index digest in `IMAGE_DIGEST`, checked for owner-specific strings, attested, and attached to the release with its `.sha256`. |
+| `bundle` | `waypoint-deploy-X.Y.Z.tgz` from [scripts/build-release-bundle.sh](../scripts/build-release-bundle.sh), naming the writer image's index digest in `IMAGE_DIGEST`, checked for owner-specific strings, attested, and attached to the release with its `.sha256`. |
 | `dispatch` | Starts the deploy workflow of an ops repository, when one is configured (below). |
 
 The bundle is one directory, `waypoint-deploy-X.Y.Z/`: `upgrade.sh` and `lib/`, the Compose files,
@@ -223,7 +223,7 @@ exist, so a later push won't publish it again, and a re-run keeps the first job'
 run can no longer be re-run, publish mode (above, `-f publish_tag=vX.Y.Z`) publishes the release
 again from scratch, as long as it has no bundle yet. Every
 publishing step can be repeated (tags are moved to the same index, the asset is replaced, and an
-extra attestation is harmless). Meanwhile instances don't deploy it: GitHub marks the release
+extra attestation is harmless). Image updaters can already see new tags. Script deployments wait for the bundle: GitHub marks the release
 "latest" as soon as it's created, but `upgrade.sh latest` and the ops workflow take the newest
 release that isn't a draft or prerelease and already has its `waypoint-deploy-X.Y.Z.tgz`, and
 log the newer ones they skip. The bundle is attached last, after the image, so a release with a
@@ -236,7 +236,7 @@ bundle has both.
 | "Allow GitHub Actions to create and approve pull requests" | Settings → Actions → General → Workflow permissions | release-please opens the release PR with GITHUB_TOKEN. Without it the `release-pr` job fails (releases still publish). |
 | A public repository (or GitHub Enterprise Cloud) | | Artifact attestations, environments with branch rules, and the free arm64 runners. |
 | Branch protection on `main` requiring `ci-ok` | Settings → Branches | The release PR merges only after CI passed on it, in its approved `pull_request` run (above). Require `ci-ok` only. |
-| The `waypoint-writer` package public | the package's settings, during the first release ([below](#the-first-release)) | GHCR creates a package as private on its first push; instances pull without credentials. |
+| Both `waypoint-writer` and `waypoint-reader-deploy` public | the package's settings, during the first release ([below](#the-first-release)) | GHCR creates a package as private on its first push; instances pull without credentials. |
 | `DEPLOY_DISPATCH_REPO` (variable) | repository variables | `owner/repo` of the ops repository. Unset: no dispatch. |
 | `DEPLOY_DISPATCH_WORKFLOW` (variable, optional) | repository variables | The ops workflow file, default `deploy.yml`. |
 | `DEPLOY_APP_CLIENT_ID` (variable) | repository variables | The dispatching GitHub App's client ID. |
@@ -249,7 +249,7 @@ GITHUB_TOKEN, and nothing uses the Turborepo remote cache.
 
 ## The first release
 
-GHCR creates the `waypoint-writer` package as **private** when the first release pushes it, and
+GHCR creates both packages as **private** on their first push. Without preparation,
 the same run would dispatch the deploy straight away, which then can't pull the image. Package
 visibility can only be changed in the web UI, once the package exists. So the first release goes
 out without the dispatch, and its deploy is started by hand once the package is public. With
@@ -261,7 +261,8 @@ out without the dispatch, and its deploy is started by hand once the package is 
    `gh variable delete DEPLOY_DISPATCH_REPO --repo <repo>`.
 2. Merge the release PR and wait for the release run to pass:
    `gh run watch --repo <repo> "$(gh run list --repo <repo> --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')"`.
-3. Make the package public: github.com → your profile (or organization) → Packages →
+3. Repeat this step for both `waypoint-writer` and `waypoint-reader-deploy`, substituting
+   the package name throughout. Make the package public: github.com → your profile (or organization) → Packages →
    `waypoint-writer` → Package settings → Danger Zone → Change visibility → Public. Check that it
    pulls anonymously (`<owner>` lowercased, as in the image name):
 
@@ -294,7 +295,7 @@ Without `DEPLOY_DISPATCH_REPO`, the dispatch job is skipped.
 
 ## Deploy dispatch
 
-The maintainer's instance deploys every release automatically, and any instance can do the same,
+An instance using `upgrade.sh` can deploy releases automatically
 through a private ops repository whose only workflow is [deploy/ops/deploy.yml.example](../deploy/ops/deploy.yml.example), run by a
 self-hosted runner on the instance's host that is registered to the ops repository only, never to
 this one ([self-hosting](self-hosting.md#optional-automatic-deploys-on-release)).

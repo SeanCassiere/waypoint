@@ -1,10 +1,12 @@
 # Configuration reference
 
-Every setting the writer, the MCP server and the public reader read, with defaults. How to obtain the credentials: [provisioning.md](provisioning.md); deploy-time settings (`instance.env`): [deploy/instance.env.example](../deploy/instance.env.example); how the environment marker and local-only mode came about: [decisions.md](decisions.md) (D54).
+Every setting the writer, the MCP server and the public reader read, with defaults. How to obtain the credentials: [provisioning.md](provisioning.md); [Compose setup](self-hosting.md) or script settings (`instance.env`): [deploy/instance.env.example](../deploy/instance.env.example); how the environment marker and local-only mode came about: [decisions.md](decisions.md) (D54).
 
 Values are plain environment variables (the writer, the MCP server) or Worker bindings, secrets and variables (the reader). Never commit them: they live in mode-600 env files on the host and reach the processes at runtime only.
 
 ## Writer
+
+The standalone Compose files explicitly set sync to `off`. The table gives application defaults. Use `WAYPOINT_VERSION` for the image tag, `WAYPOINT_HOST_PORT` for loopback, `WAYPOINT_DATA_HOST_DIR` for a bind mount and `WAYPOINT_UID` and `WAYPOINT_GID` for its owner. Tailscale uses `WAYPOINT_TS_HOSTNAME`, `WAYPOINT_TS_EXTRA_ARGS` and `TS_AUTHKEY`.
 
 ### Core
 
@@ -14,8 +16,8 @@ Values are plain environment variables (the writer, the MCP server) or Worker bi
 | `WAYPOINT_SYNC` | no | `on` | `on` or `off`. `off` is [local-only mode](#local-only-mode), in dev or prod. |
 | `WAYPOINT_DATA_DIR` | no | `~/.local/share/waypoint/<WAYPOINT_ENV>` | Local DB, queue, blob cache and the data-directory lock. `~` and `~/` expand to the home directory. The image defaults to `/data` (see below). |
 | `WAYPOINT_BASE_URL` | with sync on | `http://127.0.0.1:<port>` when sync is off | The writer's own URL, as agents and browsers reach it (for example the tailnet HTTPS name). For `-p 127.0.0.1:9000:7410`, set `WAYPOINT_BASE_URL=http://127.0.0.1:9000`. Used in returned URLs, MCP snippets and the viewer's CSRF origin checks. An HTTP(S) URL without credentials, query or fragment. |
-| `WAYPOINT_PORT` | no | `7410` | Port to listen on. Inside the Compose deployment it's fixed at `7410`; pick the host port in `instance.env` instead ([self-hosting](self-hosting.md)). |
-| `WAYPOINT_HOST` | no | `127.0.0.1` | The image defaults to `0.0.0.0`. Address to listen on: an IPv4 or IPv6 literal. Keep the default outside containers and expose the writer through a proxy or sidecar. `deploy/compose.yaml` sets `0.0.0.0` inside the container so Docker can publish the port (on the host's `127.0.0.1` by default); the Tailscale overlay sets `127.0.0.1` again, because the sidecar's Serve reaches it on the shared loopback. The writer has no login, so never publish it beyond a network you trust ([trust model](trust-model.md)). |
+| `WAYPOINT_PORT` | no | `7410` | Port to listen on. Inside the Compose deployment it's fixed at `7410`; set `WAYPOINT_HOST_PORT` in `.env` or `WRITER_HOST_PORT` in the script’s `instance.env` ([self-hosting](self-hosting.md)). |
+| `WAYPOINT_HOST` | no | `127.0.0.1` | The image defaults to `0.0.0.0`. Address to listen on: an IPv4 or IPv6 literal. Keep the default outside containers and expose the writer through a proxy or sidecar. The loopback file `docker/compose.yaml` sets `0.0.0.0` inside the container so Docker can publish the port (on the host's `127.0.0.1` by default); the Tailscale file sets `127.0.0.1` again, because the sidecar's Serve reaches it on the shared loopback. The writer has no login, so never publish it beyond a network you trust ([trust model](trust-model.md)). |
 | `WAYPOINT_PUBLIC_BASE_URL` | no | unset (sharing off) | The public reader's origin, used to build share-link URLs. Same URL rules as `WAYPOINT_BASE_URL`. |
 | `WAYPOINT_SHARE_TOKEN_KEY` | no (secret) | unset | 32 random bytes, base64url (43 characters); derives every share token (D50). Needed to create links and show their URLs. Never echoed in errors. |
 | `WAYPOINT_QUEUE_GIVE_UP_HOURS` | no | `72` | How long a pending revision keeps retrying before it's marked `failed`. |
@@ -125,7 +127,7 @@ Set in the agent's MCP config, not on the writer.
 
 ## Public reader (Cloudflare Worker)
 
-Secrets are uploaded with `wrangler secret bulk`; bindings come from the Wrangler config `deploy/upgrade.sh` generates for each reader target.
+The [deployment container](#reader-deployment-container) sends code and secrets together. With the alternative script, secrets are uploaded with `wrangler secret bulk`; bindings come from the Wrangler config `deploy/upgrade.sh` generates for each reader target.
 
 | Name | Kind | Required | Meaning |
 |---|---|---|---|
@@ -138,7 +140,7 @@ Secrets are uploaded with `wrangler secret bulk`; bindings come from the Wrangle
 | `WAYPOINT_S3_ENDPOINT` | secret or variable | no | S3-compatible endpoint, as for the writer (path-style). |
 | `WAYPOINT_S3_REGION` | secret or variable | no (`auto`) | SigV4 signing region, as for the writer. |
 | `RAW_CAP_KEY` | secret | yes | 32 random bytes, base64url; derives raw-content capabilities (D40). |
-| `WAYPOINT_BUILD_SHA` | variable | no | The commit deployed; `deploy/upgrade.sh` sets it with `wrangler deploy --var`, so a rollback restores the old value. Reported in `X-Waypoint-Sha`. |
+| `WAYPOINT_BUILD_SHA` | variable | no | The commit deployed. The deployer sets it from image build metadata. The alternative `deploy/upgrade.sh` sets it with `wrangler deploy --var`, so a rollback restores the old value. Reported in `X-Waypoint-Sha`. |
 | `TOKEN_MISS_LIMITER` | Rate Limiting binding | no | Counts denials and deep health probes per IP; missing skips rate limiting. |
 | `ACCESS_LOG` | Analytics Engine binding | no | Access log; missing skips logging. |
 
