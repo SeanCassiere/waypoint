@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.1](https://github.com/SeanCassiere/waypoint/compare/v0.11.0...v0.11.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** bump the docker group across 2 directories with 1 update ([#218](https://github.com/SeanCassiere/waypoint/issues/218)) ([23f8cab](https://github.com/SeanCassiere/waypoint/commit/23f8cab3e0bfe7164b68ed31f077804bdc7ae007))
+* **deps:** bump the production-dependencies group with 2 updates ([#221](https://github.com/SeanCassiere/waypoint/issues/221)) ([6ebb496](https://github.com/SeanCassiere/waypoint/commit/6ebb496d4a19afa74d81afb7f21b18deb8c3cfc8))
+
 ## [0.11.0](https://github.com/SeanCassiere/waypoint/compare/v0.10.5...v0.11.0) (2026-12-23)
 
 
