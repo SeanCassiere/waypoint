@@ -341,3 +341,13 @@ against a stand-in gh and a scratch repository (every refusal above), and oxfmt'
 bash scripts/build-release-bundle.sh --out /tmp/release   # the bundle for this commit
 bash scripts/release-dry-run.sh                           # everything the CI job checks
 ```
+
+### Reader deployment image
+
+The release matrix starts the writer and the reader deployment image on
+both native architectures before publishing tags for either. The deployer
+runs Wrangler offline with synthetic settings. Both indexes get the release,
+minor, latest and commit tags and separate provenance attestations. The
+existing deploy bundle continues to reference the writer digest. After
+first publication make the `waypoint-reader-deploy` package public in GHCR
+package settings and verify anonymous pulls on a clean Docker client.

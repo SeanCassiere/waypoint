@@ -84,7 +84,36 @@ services:
         max-size: 10m
         max-file: "3"
 
-  # A future reader-deploy service will use the same WAYPOINT_VERSION.
+  reader-deploy:
+    profiles: [reader]
+    image: ghcr.io/seancassiere/waypoint-reader-deploy:${WAYPOINT_VERSION:-latest}
+    read_only: true
+    tmpfs:
+      - /tmp
+    init: true
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    environment:
+      CLOUDFLARE_ACCOUNT_ID: "${CLOUDFLARE_ACCOUNT_ID:-}"
+      CLOUDFLARE_API_TOKEN: "${CLOUDFLARE_API_TOKEN:-}"
+      READER_WORKER: "${READER_WORKER:-}"
+      READER_DOMAIN: "${READER_DOMAIN:-}"
+      READER_DATASET: "${READER_DATASET:-}"
+      READER_RATELIMIT_NAMESPACE: "${READER_RATELIMIT_NAMESPACE:-}"
+      READER_WORKERS_DEV: "${READER_WORKERS_DEV:-}"
+      TURSO_DATABASE_URL: "${TURSO_DATABASE_URL:-}"
+      TURSO_READONLY_TOKEN: "${TURSO_READONLY_TOKEN:-}"
+      R2_READER_ACCESS_KEY_ID: "${R2_READER_ACCESS_KEY_ID:-}"
+      R2_READER_SECRET_ACCESS_KEY: "${R2_READER_SECRET_ACCESS_KEY:-}"
+      R2_BUCKET: "${R2_BUCKET:-}"
+      RAW_CAP_KEY: "${RAW_CAP_KEY:-}"
+      R2_ACCOUNT_ID: "${R2_ACCOUNT_ID:-}"
+      WAYPOINT_S3_ENDPOINT: "${WAYPOINT_S3_ENDPOINT:-}"
+      WAYPOINT_S3_REGION: "${WAYPOINT_S3_REGION:-}"
 
 volumes:
   writer-data:

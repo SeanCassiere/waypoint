@@ -199,6 +199,7 @@ export interface FailedItem {
   collection_public_id?: string | null;
 }
 export interface StatusResponse {
+  reader?: { version: string | null; status: "checking" | "unreachable" | "current" | "different" };
   environment: "dev" | "prod";
   queue: QueueCounts;
   oldest_pending_age_ms: number | null;

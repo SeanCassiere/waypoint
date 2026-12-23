@@ -4,10 +4,10 @@ name: Release
 # approves the PR's CI runs (release-pr, release-pr-checks). Merging that PR creates the GitHub
 # release and tag vX.Y.Z (release-please), and the same run publishes it:
 #
-#   image-build  the writer image, natively on amd64 and arm64, pushed by digest, then started once
-#                on its own architecture (/healthz must report the release's version and commit)
-#   image        the multi-arch index ghcr.io/<owner>/waypoint-writer:X.Y.Z (and X.Y, latest,
-#                sha-<commit>), with a build provenance attestation on its digest
+#   image-build  both images, natively on amd64 and arm64, pushed by digest, then started once
+#                on each architecture (writer health check and offline reader deployment)
+#   image        the multi-arch indexes for waypoint-writer and waypoint-reader-deploy (X.Y.Z, X.Y, latest,
+#                sha-<commit>), with build provenance attestations on both digests
 #   reader       the reader Worker build
 #   bundle       waypoint-deploy-X.Y.Z.tgz (scripts/build-release-bundle.sh, naming the image's
 #                digest), attested and attached to the release
@@ -151,6 +151,8 @@ jobs:
     if: needs.release-please.outputs.release_created == 'true'
     strategy:
       matrix:
+        image: [writer, reader-deploy]
+        arch: [amd64, arm64]
         include:
           - arch: amd64
             runner: ubuntu-latest
@@ -167,7 +169,7 @@ jobs:
           persist-credentials: false
       # Forks publish to their own namespace; image names must be lowercase.
       - name: Image name
-        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/waypoint-writer" >> "$GITHUB_ENV"
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/waypoint-${{ matrix.image }}" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -180,7 +182,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: apps/writer/Dockerfile
+          file: apps/${{ matrix.image }}/Dockerfile
           platforms: linux/${{ matrix.arch }}
           build-args: |
             WAYPOINT_BUILD_VERSION=${{ needs.release-please.outputs.version }}
@@ -191,7 +193,13 @@ jobs:
       # The image just pushed, started on its own architecture before the index can name it: a
       # native module that doesn't load (Turso's, say) fails the release here, not on an instance.
       # Local-only (no sync), on a scratch data directory, as the image's own user.
-      - name: Start the image
+      - name: Start the reader deployer offline
+        if: matrix.image == 'reader-deploy'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: bash scripts/reader-image-test.sh "$IMAGE@$DIGEST"
+      - name: Start the writer
+        if: matrix.image == 'writer'
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
           VERSION: ${{ needs.release-please.outputs.version }}
@@ -223,12 +231,12 @@ jobs:
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
-          mkdir -p digests
-          touch "digests/${DIGEST#sha256:}"
+          mkdir -p digests/${{ matrix.image }}
+          touch "digests/${{ matrix.image }}/${DIGEST#sha256:}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: digests-${{ matrix.arch }}
-          path: digests/*
+          name: digests-${{ matrix.image }}-${{ matrix.arch }}
+          path: digests/
           if-no-files-found: error
           retention-days: 7
 
@@ -240,7 +248,7 @@ jobs:
       id-token: write # signing the attestation
       attestations: write
     outputs:
-      digest: ${{ steps.index.outputs.digest }}
+      digest: ${{ steps.index.outputs.writer_digest }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -248,7 +256,11 @@ jobs:
           path: digests
           merge-multiple: true
       - name: Image name
-        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/waypoint-writer" >> "$GITHUB_ENV"
+        run: |
+          {
+            echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/waypoint-writer"
+            echo "READER_IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/waypoint-reader-deploy"
+          } >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -256,36 +268,51 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - id: index
-        name: Create the multi-arch index
+        name: Create the multi-arch indexes
         env:
           VERSION: ${{ needs.release-please.outputs.version }}
           SHA: ${{ needs.release-please.outputs.sha }}
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::unexpected version: $VERSION"; exit 1; }
-          sources=()
-          for f in digests/*; do sources+=("$IMAGE@sha256:${f#digests/}"); done
-          [[ ${#sources[@]} == 2 ]] || { echo "::error::expected two platform images, got ${#sources[@]}"; exit 1; }
-          docker buildx imagetools create \
-            -t "$IMAGE:$VERSION" -t "$IMAGE:${VERSION%.*}" -t "$IMAGE:latest" -t "$IMAGE:sha-${SHA::7}" \
-            "${sources[@]}"
-          digest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)"
-          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::unexpected index digest: $digest"; exit 1; }
-          # Both platforms, each built from the release commit (upgrade.sh checks the same).
-          platforms="$(docker buildx imagetools inspect "$IMAGE@$digest" --raw \
-            | jq -r '[.manifests[].platform | "\(.os)/\(.architecture)"] | sort | join(" ")')"
-          [[ "$platforms" == "linux/amd64 linux/arm64" ]] || { echo "::error::the index holds $platforms"; exit 1; }
-          docker buildx imagetools inspect "$IMAGE@$digest" --format '{{json .Image}}' \
-            | jq -e --arg env "WAYPOINT_BUILD_SHA=$SHA" 'to_entries | length == 2 and all(.value.config.Env | index($env))' > /dev/null \
-            || { echo "::error::an image wasn't built from $SHA"; exit 1; }
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          echo "Published $IMAGE:$VERSION at $digest" >> "$GITHUB_STEP_SUMMARY"
+          for kind in writer reader-deploy; do
+            files=(digests/"$kind"/*)
+            [[ ${#files[@]} == 2 ]] || { echo "::error::expected two platform images for $kind"; exit 1; }
+            for f in "${files[@]}"; do [[ "${f##*/}" =~ ^[0-9a-f]{64}$ ]] || exit 1; done
+          done
+          for kind in writer reader-deploy; do
+            IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/waypoint-$kind"
+            sources=()
+            for f in digests/"$kind"/*; do sources+=("$IMAGE@sha256:${f##*/}"); done
+            docker buildx imagetools create \
+              -t "$IMAGE:$VERSION" -t "$IMAGE:${VERSION%.*}" -t "$IMAGE:latest" -t "$IMAGE:sha-${SHA::7}" \
+              "${sources[@]}"
+            digest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)"
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::unexpected index digest: $digest"; exit 1; }
+            # Both platforms, each built from the release commit (upgrade.sh checks the same).
+            platforms="$(docker buildx imagetools inspect "$IMAGE@$digest" --raw \
+              | jq -r '[.manifests[].platform | "\(.os)/\(.architecture)"] | sort | join(" ")')"
+            [[ "$platforms" == "linux/amd64 linux/arm64" ]] || { echo "::error::the index holds $platforms"; exit 1; }
+            docker buildx imagetools inspect "$IMAGE@$digest" --format '{{json .Image}}' \
+              | jq -e --arg env "WAYPOINT_BUILD_SHA=$SHA" 'to_entries | length == 2 and all(.value.config.Env | index($env))' > /dev/null \
+              || { echo "::error::an image wasn't built from $SHA"; exit 1; }
+            echo "${kind}_digest=$digest" >> "$GITHUB_OUTPUT"
+            echo "Published $IMAGE:$VERSION at $digest" >> "$GITHUB_STEP_SUMMARY"
+          done
       # The index digest is what instances pull (upgrade.sh, from the bundle's IMAGE_DIGEST) and
       # verify with `gh attestation verify oci://<image>@<digest>`.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.index.outputs.digest }}
+          subject-digest: ${{ steps.index.outputs.writer_digest }}
+          push-to-registry: true
+          # Storage records exist only for organization-owned repositories.
+          create-storage-record: false
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.READER_IMAGE }}
+          subject-digest: ${{ steps.index.outputs.reader-deploy_digest }}
           push-to-registry: true
           # Storage records exist only for organization-owned repositories.
           create-storage-record: false

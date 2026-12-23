@@ -75,7 +75,7 @@ updates:
 
   # The writer image's base (node, pinned by digest).
   - package-ecosystem: docker
-    directory: /apps/writer
+    directories: [/apps/writer, /apps/reader-deploy]
     schedule:
       interval: weekly
       day: monday

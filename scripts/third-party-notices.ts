@@ -112,8 +112,44 @@ const turso: MissingLicenseFile = {
   source: "`LICENSE.md` of https://github.com/tursodatabase/turso",
   file: "turso.LICENSE.md.txt",
 };
+const sdk = {
+  license: "MIT OR Apache-2.0",
+  source: "`LICENSE-MIT` of https://github.com/cloudflare/workers-sdk",
+  file: "workers-sdk.txt",
+};
+const workerd = {
+  license: "Apache-2.0",
+  source: "`LICENSE` of https://github.com/cloudflare/workerd",
+  file: "workerd.txt",
+};
+const esbuild = {
+  license: "MIT",
+  source: "`LICENSE.md` of https://github.com/evanw/esbuild",
+  file: "esbuild.txt",
+};
 const missingLicenseFiles = new Map<string, MissingLicenseFile>(
   Object.entries({
+    wrangler: sdk,
+    "@cloudflare/kv-asset-handler": sdk,
+    "@cloudflare/unenv-preset": sdk,
+    "@cloudflare/workers-utils": sdk,
+    "@cloudflare/workers-types": { ...workerd, license: sdk.license },
+    miniflare: { ...sdk, license: "MIT" },
+    workerd,
+    "@cloudflare/workerd-linux-64": workerd,
+    "@cloudflare/workerd-linux-arm64": workerd,
+    "@esbuild/linux-x64": esbuild,
+    "@esbuild/linux-arm64": esbuild,
+    "undici-types": {
+      license: "MIT",
+      source: "`LICENSE` of https://github.com/nodejs/undici",
+      file: "undici.txt",
+    },
+    tr46: {
+      license: "MIT",
+      source: "`LICENSE.md` of https://github.com/jsdom/tr46",
+      file: "tr46.txt",
+    },
     "@aws-sdk/credential-provider-http": awsSdk,
     "@aws-sdk/credential-provider-login": awsSdk,
     "@aws-sdk/nested-clients": awsSdk,
@@ -140,6 +176,7 @@ const missingLicenseFiles = new Map<string, MissingLicenseFile>(
 // (glibc) Linux, amd64 or arm64. Any other optional dependency that isn't installed here must be
 // listed here or in missingLicenseFiles, so a checkout on one platform still vouches for the other.
 const notInImage = new Set([
+  "fsevents",
   "@tursodatabase/database-darwin-arm64",
   "@tursodatabase/database-win32-x64-msvc",
   "@tursodatabase/sync-darwin-arm64",
@@ -147,7 +184,16 @@ const notInImage = new Set([
 ]);
 
 // Anything else (copyleft, unknown, custom) needs a decision before it ships.
-const permissive = new Set(["MIT", "ISC", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "Apache-2.0"]);
+const permissive = new Set([
+  "CC0-1.0",
+  "MIT OR Apache-2.0",
+  "MIT",
+  "ISC",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "0BSD",
+  "Apache-2.0",
+]);
 
 async function exists(path: string): Promise<boolean> {
   return stat(path).then(
@@ -273,7 +319,7 @@ async function resolveBundle(bundle: Bundle): Promise<Resolved[]> {
  * missingLicenseFiles. An optional dependency that isn't installed on this platform must be in
  * missingLicenseFiles (the image may install it) or notInImage (it never does).
  */
-async function writerImage(): Promise<Resolved[]> {
+async function imageDependencies(app: string): Promise<Resolved[]> {
   const seen = new Set<string>();
   const without = new Map<string, Resolved>();
   const walk = async (dir: string): Promise<void> => {
@@ -286,6 +332,16 @@ async function writerImage(): Promise<Resolved[]> {
     ];
     const visit = async ({ name, kind }: { name: string; kind: string }): Promise<void> => {
       if (notInImage.has(name)) return;
+      // The deploy image strips Miniflare's optional image codecs. Only Linux builds
+      // of esbuild and workerd ship, one per architecture.
+      if (
+        app === "reader-deploy" &&
+        (name === "vitest" ||
+          name.startsWith("@img/sharp-") ||
+          ((name.startsWith("@esbuild/") || name.startsWith("@cloudflare/workerd-")) &&
+            !missingLicenseFiles.has(name)))
+      )
+        return;
       const child = await resolvePackage(name, dir).catch((error: unknown) => {
         if (kind === "required") throw error;
         return undefined;
@@ -311,7 +367,7 @@ async function writerImage(): Promise<Resolved[]> {
     };
     await Promise.all(deps.map(visit));
   };
-  await walk(join(root, "apps", "writer"));
+  await walk(join(root, "apps", app));
   return [...without.values()].toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -346,13 +402,17 @@ async function render(): Promise<string> {
     "",
     "Waypoint is MIT-licensed ([LICENSE](LICENSE)). Some of what it distributes contains third-party code, all under permissive licenses, and one third-party font, under the SIL Open Font License. No copyleft (GPL, LGPL, AGPL) or unlicensed package is shipped. Each package's full license text, as it ships in the package (or from its source repository, for a package that ships none), is under [Licenses](#licenses).",
     "",
-    "This file and [LICENSE](LICENSE) ship in the writer image (`/app/`), in each release bundle and in the MCP launcher package, and head the MCP server bundle as a comment.",
+    "This file and [LICENSE](LICENSE) ship in both Docker images (`/app/`), in each release bundle and in the MCP launcher package, and head the MCP server bundle as a comment.",
     "",
     "## What ships where",
     "",
     "- **The writer image** (`ghcr.io/seancassiere/waypoint-writer`) installs the writer's production npm dependencies unmodified in `node_modules/`. Only Waypoint's own packages (`@waypoint/*`) are inlined into the writer bundle. The image's base layers are the official `node` Debian image, under its own licenses. It also serves the MCP server bundle and launcher package below. Each npm dependency carries its own license file, except these, whose npm packages ship none (the image installs the native `linux-x64-gnu` or `linux-arm64-gnu` build, by its architecture):",
   );
-  table(await writerImage());
+  table(await imageDependencies("writer"));
+  lines.push(
+    "- **The reader deployment image** ships the prebuilt reader below and pinned Wrangler with its production dependencies on Debian Node. It excludes Miniflare’s optional native image codecs. These packages require separate license texts across the two Linux architectures.",
+  );
+  table(await imageDependencies("reader-deploy"));
   for (const bundle of bundles) {
     lines.push(`- ${bundle.title}`);
     table(await resolveBundle(bundle));

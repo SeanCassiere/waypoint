@@ -153,3 +153,10 @@ Secrets are uploaded with `wrangler secret bulk`; bindings come from the Wrangle
 | Writer `/status` page | Version and short commit in the header. |
 | Reader `GET /healthz`, `GET /healthz/deep` | Body stays exactly `ok` (or `fail` with 503 for the deep check); headers `X-Waypoint-Version` and, when recorded, `X-Waypoint-Sha`. |
 | Writer viewer pages, the reader's shell and the writer's `?as=public` preview | `<html data-waypoint-version="0.0.0">`, which the page's script copies to `window._WAYPOINT_VERSION` (for the browser console; no UI shows it yet). The version only, never the commit. |
+
+## Reader deployment container
+
+The [Compose settings table](compose.md#deploy-a-cloudflare-reader) lists the
+deployer's environment. Its `READER_*` variables select one Worker and its
+bindings. Only the deployer receives the Cloudflare API token. The writer
+uses `WAYPOINT_PUBLIC_BASE_URL` for links and a cached version check.
