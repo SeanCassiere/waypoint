@@ -323,7 +323,10 @@ export function createApp(s: HttpServices): Hono {
         site === "same-site" ||
         (origin !== undefined && !allowedOrigins.has(origin))
       )
-        throw new WaypointError("forbidden", "Cross-origin write rejected");
+        throw new WaypointError(
+          "forbidden",
+          "Cross-origin write rejected. Check that WAYPOINT_BASE_URL matches the browser origin, including the published port.",
+        );
     }
     await next();
     // Viewer pages can't be framed by other sites (clickjacking their buttons). /raw is framed

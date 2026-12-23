@@ -86,7 +86,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const sync = env.WAYPOINT_SYNC !== "off";
   const required = (key: string): string => {
     const value = env[key];
-    if (!value) throw new Error(`${key} is required`);
+    if (!value)
+      throw new Error(
+        `${key} is required with sync on. For local-only storage set WAYPOINT_SYNC=off. See https://github.com/SeanCassiere/waypoint/blob/main/docs/configuration.md`,
+      );
     return value;
   };
   const number = (key: string, fallback: number): number => {
@@ -103,7 +106,22 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       throw new Error(`${key} must be a non-negative integer`);
     return value;
   };
-  const rawDir = env.WAYPOINT_DATA_DIR ?? `~/.local/share/waypoint/${environment}`;
+  // Keep an explicit override distinguishable from the image default on upgrade.
+  if (env.WAYPOINT_DATA_DIR === undefined && env.WAYPOINT_IMAGE_DATA_DIR) {
+    // An arbitrary container uid may have no passwd entry or searchable home.
+    const imageHome = process.getuid?.() === 0 ? "/root" : "/home/node";
+    for (const home of new Set([env.HOME || imageHome, "/home/node"])) {
+      const legacy = resolve(home, ".local/share/waypoint", environment);
+      if (existsSync(legacy))
+        throw new Error(
+          `Found the previous Docker data directory at ${legacy}. Set WAYPOINT_DATA_DIR=${legacy} to keep using it, or explicitly select WAYPOINT_DATA_DIR=/data.`,
+        );
+    }
+  }
+  const rawDir =
+    env.WAYPOINT_DATA_DIR ??
+    env.WAYPOINT_IMAGE_DATA_DIR ??
+    `~/.local/share/waypoint/${environment}`;
   const dataDir = resolve(
     rawDir === "~"
       ? homedir()

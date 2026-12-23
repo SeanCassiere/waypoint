@@ -62,21 +62,19 @@ a network you trust. Start with the tier you need and add the others later
 
 ## Quickstart
 
-Run a local-only writer from the published image (the writer runs as uid 1000, which must own its
-data directory):
+Run a local-only writer with a named Docker volume. The writer has no login, so publish
+only on loopback and avoid host networking.
 
 ```bash
-mkdir -p ~/.local/share/waypoint/local   # if your uid isn't 1000: sudo chown 1000:1000 it
 docker run -d --name waypoint --restart unless-stopped \
-  -p 127.0.0.1:7410:7410 \
-  -e WAYPOINT_ENV=prod -e WAYPOINT_SYNC=off \
-  -e WAYPOINT_HOST=0.0.0.0 -e WAYPOINT_DATA_DIR=/data \
-  -v "$HOME/.local/share/waypoint/local:/data" \
+  -p 127.0.0.1:7410:7410 -e WAYPOINT_SYNC=off \
+  -v waypoint-data:/data \
   ghcr.io/seancassiere/waypoint-writer:latest
 ```
 
-Open <http://127.0.0.1:7410>. Local-only mode keeps everything in that directory (back it up);
-the status page says so.
+Open <http://127.0.0.1:7410>. Back up the volume and reuse it when replacing the container.
+If you already have data, keep your existing mount. For a different host port, also set
+[`WAYPOINT_BASE_URL`](docs/configuration.md) to the URL you open in your browser.
 
 **Connect an agent:** open <http://127.0.0.1:7410/mcp>. It has copy-paste setup for Claude Code
 and Codex, and the commands that install the agent skill

@@ -10,12 +10,12 @@ Values are plain environment variables (the writer, the MCP server) or Worker bi
 
 | Variable | Required | Default | Meaning |
 |---|---|---|---|
-| `WAYPOINT_ENV` | **yes** | none | `dev` or `prod`. Must match the environment marker in the local `waypoint.db`, the cloud DB and the bucket; a mismatch refuses to sync. It has no default, see [below](#why-waypoint_env-has-no-default). |
+| `WAYPOINT_ENV` | outside Docker | `prod` in the image | `dev` or `prod`. Must match the environment marker in the local `waypoint.db`, the cloud DB and the bucket; a mismatch refuses to sync. For the image exception see [below](#why-waypoint_env-has-no-default). |
 | `WAYPOINT_SYNC` | no | `on` | `on` or `off`. `off` is [local-only mode](#local-only-mode), in dev or prod. |
-| `WAYPOINT_DATA_DIR` | no | `~/.local/share/waypoint/<WAYPOINT_ENV>` | Local DB, queue, blob cache and the data-directory lock. `~` and `~/` expand to the home directory. The Docker image expects a bind mount. |
-| `WAYPOINT_BASE_URL` | with sync on | `http://127.0.0.1:<port>` when sync is off | The writer's own URL, as agents and browsers reach it (for example the tailnet HTTPS name). Used in returned URLs, MCP snippets and the viewer's CSRF origin checks. An HTTP(S) URL without credentials, query or fragment. |
+| `WAYPOINT_DATA_DIR` | no | `~/.local/share/waypoint/<WAYPOINT_ENV>` | Local DB, queue, blob cache and the data-directory lock. `~` and `~/` expand to the home directory. The image defaults to `/data` (see below). |
+| `WAYPOINT_BASE_URL` | with sync on | `http://127.0.0.1:<port>` when sync is off | The writer's own URL, as agents and browsers reach it (for example the tailnet HTTPS name). For `-p 127.0.0.1:9000:7410`, set `WAYPOINT_BASE_URL=http://127.0.0.1:9000`. Used in returned URLs, MCP snippets and the viewer's CSRF origin checks. An HTTP(S) URL without credentials, query or fragment. |
 | `WAYPOINT_PORT` | no | `7410` | Port to listen on. Inside the Compose deployment it's fixed at `7410`; pick the host port in `instance.env` instead ([self-hosting](self-hosting.md)). |
-| `WAYPOINT_HOST` | no | `127.0.0.1` | Address to listen on: an IPv4 or IPv6 literal. Keep the default outside containers and expose the writer through a proxy or sidecar. `deploy/compose.yaml` sets `0.0.0.0` inside the container so Docker can publish the port (on the host's `127.0.0.1` by default); the Tailscale overlay sets `127.0.0.1` again, because the sidecar's Serve reaches it on the shared loopback. The writer has no login, so never publish it beyond a network you trust ([trust model](trust-model.md)). |
+| `WAYPOINT_HOST` | no | `127.0.0.1` | The image defaults to `0.0.0.0`. Address to listen on: an IPv4 or IPv6 literal. Keep the default outside containers and expose the writer through a proxy or sidecar. `deploy/compose.yaml` sets `0.0.0.0` inside the container so Docker can publish the port (on the host's `127.0.0.1` by default); the Tailscale overlay sets `127.0.0.1` again, because the sidecar's Serve reaches it on the shared loopback. The writer has no login, so never publish it beyond a network you trust ([trust model](trust-model.md)). |
 | `WAYPOINT_PUBLIC_BASE_URL` | no | unset (sharing off) | The public reader's origin, used to build share-link URLs. Same URL rules as `WAYPOINT_BASE_URL`. |
 | `WAYPOINT_SHARE_TOKEN_KEY` | no (secret) | unset | 32 random bytes, base64url (43 characters); derives every share token (D50). Needed to create links and show their URLs. Never echoed in errors. |
 | `WAYPOINT_QUEUE_GIVE_UP_HOURS` | no | `72` | How long a pending revision keeps retrying before it's marked `failed`. |
@@ -56,8 +56,9 @@ All of these are read only when `WAYPOINT_SYNC` is `on`. The names keep their `R
 | Argument | Default | Meaning |
 |---|---|---|
 | `WAYPOINT_BUILD_SHA` | empty | Baked into the image as the `WAYPOINT_BUILD_SHA` env var. `deploy/upgrade.sh current-checkout` passes `git rev-parse HEAD`; a release deploy checks that the image reports the release's commit. |
+| `WAYPOINT_BUILD_VERSION` | empty | Release version for the `org.opencontainers.image.version` label. |
 
-The version itself comes from the root `package.json` (`WAYPOINT_VERSION` in `@waypoint/core`, kept equal by a test), so every image and bundle knows it without a build argument.
+The runtime version comes from the root `package.json` (`WAYPOINT_VERSION` in `@waypoint/core`, kept equal by a test), so every image and bundle knows it without a build argument.
 
 ### Local-only mode
 
@@ -79,7 +80,33 @@ The bucket holds `meta/environment.json`, `{ "format_version": 1, "environment":
 
 Together with the cloud DB's `meta.environment` ([write-path-and-sync.md](write-path-and-sync.md#environment-guard)), this replaces the old rule that the bucket be named `waypoint-<env>`.
 
+### Docker storage and networking
+
+**Before upgrading from an older image**, set `WAYPOINT_HOST=127.0.0.1` if you use
+host networking or share another container's network namespace and rely on loopback.
+The image default changed from `127.0.0.1` to `0.0.0.0`. Without the override, the
+unauthenticated writer could become reachable from the LAN. The existing deployment
+Compose files already set the listening address explicitly.
+
+Mount a named volume at `/data` and reuse it on replacement. Without a mount, deleting
+the container deletes the data. Docker initializes an empty volume with the image's
+ownership (1000:1000). For a bind mount, grant that user access or use `--user UID:GID`
+with a directory that user owns. With `--read-only`, provide writable data and `--tmpfs /tmp`.
+
+The image supplies `WAYPOINT_IMAGE_DATA_DIR=/data` as a fallback for `WAYPOINT_DATA_DIR`.
+If the old default `/home/node/.local/share/waypoint/<WAYPOINT_ENV>` exists (also checked
+under a custom home directory), startup stops until you explicitly set `WAYPOINT_DATA_DIR`. Set it to the old path to continue
+using that mount, or remount the same volume at `/data`.
+
+The health check follows the container's listening address and port. Publish only on
+loopback and avoid `--network host`. Set `WAYPOINT_BASE_URL` to the browser origin
+(including its port) if browser writes return 403 or MCP snippets show the wrong URL.
+
 ### Why `WAYPOINT_ENV` has no default
+
+Outside Docker the environment must be explicit. The image supplies `prod` because
+its data path is independent of the host's home directory. Use separate volumes for
+dev and prod. Sync still defaults to `on` in both environments.
 
 `WAYPOINT_ENV` picks the default data directory. Defaulting it to `prod` would let a stray `WAYPOINT_SYNC=off node dist/main.js serve` on a host that also runs a prod writer open `~/.local/share/waypoint/prod`; the data-directory lock and the sync-mode check would stop it, but only after the fact. Requiring it keeps the choice explicit, at the cost of one line in every env file.
 
