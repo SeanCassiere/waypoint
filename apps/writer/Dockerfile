@@ -1,4 +1,4 @@
-FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS base
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS base
 # Node 25+ no longer ships corepack: install it pinned, and it provides the pnpm that package.json's
 # packageManager pins.
 RUN npm install -g --no-audit --no-fund corepack@0.36.0 && corepack enable
@@ -31,7 +31,7 @@ COPY scripts/inlined-packages.json ./scripts/
 RUN pnpm exec turbo run build --filter=@waypoint/writer --filter=@waypoint/mcp --cache=local:,remote: \
     && pnpm --filter @waypoint/writer deploy --prod --legacy /out
 
-FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
 RUN apt-get update && apt-get install -y --no-install-recommends tini \
     && rm -rf /var/lib/apt/lists/*
 # Docker copies the mount point's ownership into a fresh named volume.
