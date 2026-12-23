@@ -34,7 +34,8 @@ RUN pnpm exec turbo run build --filter=@waypoint/writer --filter=@waypoint/mcp -
 FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c
 RUN apt-get update && apt-get install -y --no-install-recommends tini \
     && rm -rf /var/lib/apt/lists/*
-# The base image's `node` user is uid/gid 1000, which must own the bind-mounted data dir.
+# Docker copies the mount point's ownership into a fresh named volume.
+RUN install -d -m 0700 -o 1000 -g 1000 /data
 WORKDIR /app
 COPY --from=build --chown=1000:1000 /out/ ./
 COPY --from=build --chown=1000:1000 /src/packages/mcp/dist/waypoint-mcp.tgz /app/static/waypoint-mcp.tgz
@@ -45,14 +46,22 @@ COPY --chown=1000:1000 skills/waypoint/SKILL.md /app/static/skills/waypoint/SKIL
 # bundles inline and of the npm dependencies under node_modules/ that ship no license file (the
 # rest carry their own).
 COPY --chown=1000:1000 LICENSE THIRD_PARTY_NOTICES.md /app/
-LABEL org.opencontainers.image.licenses="MIT"
+
 # The git commit the image is built from, reported on /healthz and /status. Optional: an image
 # built without it reports `"sha": null`. Declared late, so a new commit reuses the build layers.
 ARG WAYPOINT_BUILD_SHA=""
+ARG WAYPOINT_BUILD_VERSION=""
+LABEL org.opencontainers.image.licenses="MIT" \
+    org.opencontainers.image.source="https://github.com/SeanCassiere/waypoint" \
+    org.opencontainers.image.title="Waypoint writer" \
+    org.opencontainers.image.description="Private document server for people and their agents" \
+    org.opencontainers.image.version=$WAYPOINT_BUILD_VERSION \
+    org.opencontainers.image.revision=$WAYPOINT_BUILD_SHA
+ENV WAYPOINT_ENV=prod WAYPOINT_HOST=0.0.0.0 WAYPOINT_IMAGE_DATA_DIR=/data
 ENV WAYPOINT_BUILD_SHA=$WAYPOINT_BUILD_SHA
 ENV NODE_ENV=production WAYPOINT_MCP_TARBALL=/app/static/waypoint-mcp.tgz WAYPOINT_MCP_LAUNCHER=/app/static/launcher.mjs WAYPOINT_MCP_SERVER=/app/static/waypoint-mcp-server.mjs WAYPOINT_MCP_SKILL=/app/static/skills/waypoint/SKILL.md
 USER 1000:1000
 EXPOSE 7410
-HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --start-interval=1s --retries=3 CMD node -e 'fetch("http://127.0.0.1:7410/healthz").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'
+HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --start-interval=1s --retries=3 CMD node -e 'const {WAYPOINT_HOST:h,WAYPOINT_PORT:p}=process.env; const host=!h||h==="0.0.0.0"?"127.0.0.1":h==="::"?"[::1]":h.includes(":")?"["+h+"]":h; fetch("http://"+host+":" +Number(p??7410)+"/healthz").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["node", "dist/main.js", "serve"]

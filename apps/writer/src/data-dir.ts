@@ -1,4 +1,13 @@
-import { mkdir, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
+import {
+  access,
+  constants,
+  mkdir,
+  readFile,
+  realpath,
+  rename,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { hostname } from "node:os";
 import { join } from "node:path";
 
@@ -49,6 +58,19 @@ async function readOwner(directory: string): Promise<LockOwner | undefined> {
   return undefined;
 }
 
+function directoryError(directory: string, cause: unknown): unknown {
+  if (
+    cause instanceof Error &&
+    (/permission denied|read-only file system|read-only filesystem/i.test(cause.message) ||
+      ("code" in cause && ["EACCES", "EPERM", "EROFS"].includes(String(cause.code))))
+  )
+    return new Error(
+      `Cannot write data directory ${directory} as uid ${process.getuid?.()} gid ${process.getgid?.()}. Mount it read-write and grant this user ownership or write access to the directory and its files, or set WAYPOINT_DATA_DIR to a writable location.`,
+      { cause },
+    );
+  return cause;
+}
+
 /**
  * Takes the data directory for this process until the returned release function runs.
  *
@@ -63,7 +85,12 @@ export async function ownDataDirectory(
   directory: string,
   command = process.argv.slice(2).join(" ") || "writer",
 ): Promise<() => Promise<void>> {
-  await mkdir(directory, { recursive: true, mode: 0o700 });
+  try {
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    await access(directory, constants.W_OK | constants.X_OK);
+  } catch (error) {
+    throw directoryError(directory, error);
+  }
   const key = await realpath(directory);
   if (held.has(key))
     throw new Error(`Data directory is already owned by this process (${process.pid})`);
@@ -73,12 +100,12 @@ export async function ownDataDirectory(
     lock = await connect(join(directory, LOCK_FILE));
   } catch (error) {
     held.delete(key);
-    if (error instanceof Error && /lock/i.test(error.message))
+    if (error instanceof Error && /File is locked by another process/i.test(error.message))
       throw new Error(
         `Data directory is already owned by ${describeOwner(await readOwner(directory))}`,
         { cause: error },
       );
-    throw error;
+    throw directoryError(directory, error);
   }
   const owner: LockOwner = {
     pid: process.pid,
@@ -93,7 +120,7 @@ export async function ownDataDirectory(
   } catch (error) {
     await lock.close();
     held.delete(key);
-    throw error;
+    throw directoryError(directory, error);
   }
   let released = false;
   return async () => {

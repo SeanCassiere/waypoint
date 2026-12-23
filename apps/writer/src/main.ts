@@ -174,6 +174,10 @@ try {
         : "Sharing is off: WAYPOINT_PUBLIC_BASE_URL is not set",
     );
   const shutdownController = new AbortController();
+  if (config.host === "0.0.0.0" || config.host === "::")
+    console.error(
+      "Warning: the writer listens on all interfaces and has no login. Publish only on loopback or a trusted private network. Avoid Docker host networking.",
+    );
   const server = serve({
     fetch: createApp({
       ...(config.publicBaseUrl ? { publicBaseUrl: config.publicBaseUrl } : {}),

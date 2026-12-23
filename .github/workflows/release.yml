@@ -182,7 +182,9 @@ jobs:
           context: .
           file: apps/writer/Dockerfile
           platforms: linux/${{ matrix.arch }}
-          build-args: WAYPOINT_BUILD_SHA=${{ needs.release-please.outputs.sha }}
+          build-args: |
+            WAYPOINT_BUILD_VERSION=${{ needs.release-please.outputs.version }}
+            WAYPOINT_BUILD_SHA=${{ needs.release-please.outputs.sha }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           provenance: false
           sbom: false

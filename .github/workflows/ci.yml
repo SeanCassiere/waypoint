@@ -108,6 +108,7 @@ jobs:
             | grep -qx "WAYPOINT_BUILD_SHA=$GITHUB_SHA"
           docker run --rm -i --entrypoint sh waypoint-writer:ci -c \
             'cmp /app/LICENSE - && test -s /app/THIRD_PARTY_NOTICES.md' < LICENSE
+          bash scripts/writer-image-test.sh waypoint-writer:ci
   # The adopter install path, for real: deploy/upgrade.sh installs the writer from the merge base's
   # image, upgrades to this commit (current-checkout), rolls back and forward again against the
   # same data directory, rolls back a broken image and an interrupted deploy, keeps the last
