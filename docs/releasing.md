@@ -154,7 +154,7 @@ this: the push of the release PR's merge starts the run while that merge is the 
 
       - a run from any ref but `main`;
       - a tag that isn't `vX.Y.Z`;
-      - a missing, draft, prerelease or immutable release,
+      - a missing, draft, prerelease or immutable release;
       - a release that isn't the newest published one (the image's `latest` tag would move back);
       - a tag (annotated tags peeled) whose commit isn't on `main`'s first-parent line, as of the
         run: a commit merged to `main`, never a branch's (the release PR's head, or a commit of a

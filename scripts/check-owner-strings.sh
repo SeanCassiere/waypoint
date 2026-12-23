@@ -17,7 +17,7 @@
 # every 7-digit number, which is fine: none of these IDs is a secret (D57).
 #
 # Allowed everywhere, because they name the published project rather than an instance:
-#   - its image, ghcr.io/seancassiere/... (the default IMAGE);
+#   - its published images, ghcr.io/seancassiere/...;
 #   - its repository, seancassiere/waypoint (GitHub URLs and clone URLs ending .git, releases,
 #     attestations), but not another repository of the owner's.
 # Allowed in one file each: the owner's GitHub handle in .github/CODEOWNERS (@handle),

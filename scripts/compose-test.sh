@@ -13,8 +13,11 @@ published=ghcr.io/seancassiere/waypoint-writer
 step() { echo "--- $*"; }
 fail() { echo "$*" >&2; exit 1; }
 cleanup() {
-  if declare -F standalone >/dev/null; then standalone down --volumes;
-  elif declare -F fresh >/dev/null; then fresh down --volumes; fi
+  if declare -F standalone >/dev/null; then
+    standalone down --volumes
+  elif declare -F fresh >/dev/null; then
+    fresh down --volumes
+  fi
   docker image rm "$published:$name-first" "$published:$name-second" >/dev/null || true
   rm -rf "$work"
 }
@@ -81,14 +84,14 @@ if command_in_writer node dist/main.js restore --from-bucket >"$work/restore" 2>
 fi
 grep -q 'restore needs cloud sync' "$work/restore"
 drop_rendition() {
-# shellcheck disable=SC2016 # JavaScript, not shell
-command_in_writer node --input-type=module -e '
-  import { connect } from "@tursodatabase/database";
-  const db = await connect("/data/queue.db");
-  const { changes } = await db.prepare("DELETE FROM pending_renditions").run();
-  await db.close();
-  if (changes !== 1) { console.error(`deleted ${changes} renditions, expected 1`); process.exit(1); }
-' || fail "couldn't drop the rendition"
+  # shellcheck disable=SC2016 # JavaScript, not shell
+  command_in_writer node --input-type=module -e '
+    import { connect } from "@tursodatabase/database";
+    const db = await connect("/data/queue.db");
+    const { changes } = await db.prepare("DELETE FROM pending_renditions").run();
+    await db.close();
+    if (changes !== 1) { console.error(`deleted ${changes} renditions, expected 1`); process.exit(1); }
+  ' || fail "couldn't drop the rendition"
 }
 drop_rendition
 rerender() { command_in_writer node dist/main.js rerender --all "$@" | sed -n '1p'; }
@@ -137,11 +140,21 @@ EOF
 )
 fresh down --volumes
 step "Tailscale namespace and state across container recreation"
-mkdir "$work/config"
+mkdir "$work/config" "$work/data"
+check_document() {
+  docker exec "$1" node -e '
+    const r = await fetch("http://127.0.0.1:7410/api/collections/" + process.argv[1] + "?include_head=1");
+    if (!r.ok || !(await r.text()).includes("Sidecar document")) process.exit(1);
+  ' "$sidecar_note"
+  test -s "$work/data/queue.db"
+}
 container() { standalone ps -q writer; }
 check_serve() {
   docker exec "$1" cat /config/serve.json | jq -e '
-    .TCP."443".HTTPS and .Web."${TS_CERT_DOMAIN}:443".Handlers."/".Proxy == "http://127.0.0.1:7410"' >/dev/null
+    . == {
+      TCP: {"443": {HTTPS:true}},
+      Web: {"${TS_CERT_DOMAIN}:443": {Handlers: {"/": {Proxy:"http://127.0.0.1:7410"}}}}
+    }' >/dev/null
 }
 cp "$repo/docker/compose.tailscale.yaml" "$work/standalone/compose.yaml"
 # Exercise the real startup command with only containerboot stubbed out.
@@ -160,7 +173,9 @@ services:
 EOF
 standalone() (
   cd "$work/standalone"
-  export WAYPOINT_BASE_URL=https://writer.example.test
+  export WAYPOINT_DATA_HOST_DIR="$work/data" WAYPOINT_UID="$UID"
+  WAYPOINT_GID="$(id -g)"
+  export WAYPOINT_GID WAYPOINT_BASE_URL=https://writer.example.test
   docker compose -p "$name" \
     -f compose.yaml -f "$work/config/mock.yaml" "$@"
 )
@@ -170,12 +185,22 @@ standalone up -d --wait --pull never
 sidecar="$(standalone ps -q ts-waypoint)"
 docker exec -u 0 "$sidecar" touch /var/lib/tailscale/marker
 check_serve "$sidecar"
+sidecar_note="$(docker exec "$(container)" node -e '
+  const form = new FormData();
+  form.append("meta", JSON.stringify({ title: "Sidecar", head_path: "notes.md" }));
+  form.append("file:notes.md", new Blob(["Sidecar document"], { type: "text/markdown" }), "notes.md");
+  const r = await fetch("http://127.0.0.1:7410/api/collections", { method: "POST", body: form });
+  if (!r.ok) process.exit(1);
+  console.log((await r.json()).collection_id);
+')"
+check_document "$(container)"
 before="$(container)"
 standalone up -d --wait --pull never --no-deps --force-recreate writer
 [[ "$(container)" != "$before" && "$(standalone ps -q ts-waypoint)" == "$sidecar" ]] || fail "writer-only recreation"
 [[ "$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$(container)")" == "container:$sidecar" ]] || fail "wrong namespace"
 [[ "$(docker ps -q --filter "label=com.docker.compose.project=$name" --filter label=com.docker.compose.service=writer | wc -l)" == 1 ]] || fail "expected one writer"
 
+check_document "$(container)"
 step "recreate the sidecar and writer from Docker inspection alone"
 # Mirror an updater using the local Engine API. No Compose files, container
 # filesystem copies or start hooks are available when it replaces a container.
@@ -209,3 +234,4 @@ docker inspect "$writer" "$replacement" | jq -e --arg sidecar "$replacement" '
 docker exec "$replacement" test -f /var/lib/tailscale/marker
 docker exec "$replacement" node -e 'fetch("http://127.0.0.1:7410/healthz").then(r => process.exit(r.ok ? 0 : 1))'
 check_serve "$replacement"
+check_document "$writer"

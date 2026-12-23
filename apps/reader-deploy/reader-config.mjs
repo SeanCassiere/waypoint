@@ -10,7 +10,7 @@
 // custom domain, the Analytics Engine dataset and the rate-limit namespace. The output deploys the
 // prebuilt Worker as is (`no_bundle`), with Worker Previews off, and `workers.dev` off unless the
 // target turns it on. JSON goes to stdout; nothing else does. Plain JavaScript with JSDoc types,
-// so it runs on the deploy host with nothing but Node.
+// so it runs in the deployment image with nothing but Node.
 import { readFileSync, realpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";

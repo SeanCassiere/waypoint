@@ -268,18 +268,25 @@ c_merge="$(pgit rev-parse HEAD)"
 set_versions 0.4.0 0.3.0; c_partial="$(pcommit "chore(main): release 0.4.0 (version.ts missed)")"
 set_versions 0.4.0 0.4.0; c_head="$(pcommit "fix: version.ts")"
 [[ "$c_feat" != "$c_branch" ]] || fail "the scratch repository's history is wrong"
-# Fresh fake state: $1 the tag, $2 the commit it names, $3... every published release (default
-# v0.1.0 and the tag's). The list spans two pages, with a draft, a prerelease and a non-version tag
-# that are all newer and don't count.
 cat > "$pub/bin/curl" <<'EOF'
 #!/usr/bin/env bash
 case "${!#}" in
   https://ghcr.io/token*) echo '{"token":"fake"}' ;;
-  https://ghcr.io/v2/*/manifests/*) if [[ -f "$FAKE_PUBLISH/error" ]]; then echo 503; elif [[ -f "$FAKE_PUBLISH/published" && "${!#}" == */waypoint-reader-deploy/* ]]; then echo 200; else echo 404; fi ;;
+  https://ghcr.io/v2/*/manifests/*)
+    if [[ -f "$FAKE_PUBLISH/error" ]]; then
+      echo 503
+    elif [[ -f "$FAKE_PUBLISH/published" && "${!#}" == */waypoint-reader-deploy/* ]]; then
+      echo 200
+    else
+      echo 404
+    fi ;;
   *) exit 2 ;;
 esac
 EOF
 chmod +x "$pub/bin/curl"
+# Fresh fake state: $1 the tag, $2 the commit it names, $3... every published release (default
+# v0.1.0 and the tag's). The list spans two pages, with a draft, a prerelease and a non-version tag
+# that are all newer and don't count.
 pstate() {
   local tag="$1" commit="$2"; shift 2
   (( $# > 0 )) || set -- v0.1.0 "$tag"

@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-// apps/reader-deploy/reader-config.mjs: the Wrangler config each reader target deploys with.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
