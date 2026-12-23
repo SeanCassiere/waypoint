@@ -91,10 +91,10 @@ updates:
       docker:
         patterns: ["*"]
 
-  # The Tailscale sidecar image in deploy/compose.tailscale.yaml (pinned by tag and digest). The
-  # writer image in compose.yaml is a variable that upgrade.sh sets.
+  # The Tailscale sidecar images in deploy and docker (pinned by tag and digest). The
+  # writer image version comes from the operator.
   - package-ecosystem: docker-compose
-    directory: /deploy
+    directories: ["/deploy", "/docker"]
     schedule:
       interval: weekly
       day: monday

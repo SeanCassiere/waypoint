@@ -1,0 +1,91 @@
+# Standalone Waypoint. See docs/compose.md. The writer has no login.
+name: waypoint
+services:
+  writer:
+    image: ghcr.io/seancassiere/waypoint-writer:${WAYPOINT_VERSION:-latest}
+    user: "${WAYPOINT_UID:-1000}:${WAYPOINT_GID:-1000}"
+    volumes:
+      - ${WAYPOINT_DATA_HOST_DIR:-writer-data}:/data
+    network_mode: service:ts-waypoint
+    environment:
+      # Keep bind-mounted installations usable with images predating these defaults.
+      WAYPOINT_DATA_DIR: /data
+      WAYPOINT_HOST: 127.0.0.1
+      WAYPOINT_ENV: ${WAYPOINT_ENV:-prod}
+      WAYPOINT_SYNC: "${WAYPOINT_SYNC:-off}"
+      WAYPOINT_BASE_URL: ${WAYPOINT_BASE_URL:?set the writer HTTPS URL}
+      WAYPOINT_PUBLIC_BASE_URL: ${WAYPOINT_PUBLIC_BASE_URL:-}
+      WAYPOINT_SHARE_TOKEN_KEY: ${WAYPOINT_SHARE_TOKEN_KEY:-}
+      TURSO_DATABASE_URL: ${TURSO_DATABASE_URL:-}
+      TURSO_AUTH_TOKEN: ${TURSO_AUTH_TOKEN:-}
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET: ${R2_BUCKET:-}
+      WAYPOINT_S3_ENDPOINT: ${WAYPOINT_S3_ENDPOINT:-}
+      WAYPOINT_S3_REGION: ${WAYPOINT_S3_REGION:-auto}
+      WAYPOINT_RERENDER: "${WAYPOINT_RERENDER:-auto}"
+      WAYPOINT_RERENDER_DELAY_MINUTES: "${WAYPOINT_RERENDER_DELAY_MINUTES:-45}"
+      WAYPOINT_RERENDER_SETTLED_DAYS: "${WAYPOINT_RERENDER_SETTLED_DAYS:-30}"
+      WAYPOINT_QUEUE_GIVE_UP_HOURS: "${WAYPOINT_QUEUE_GIVE_UP_HOURS:-72}"
+      WAYPOINT_MAX_BLOB_MB: "${WAYPOINT_MAX_BLOB_MB:-50}"
+      WAYPOINT_MAX_FILES: "${WAYPOINT_MAX_FILES:-2000}"
+      WAYPOINT_MAX_REVISION_MB: "${WAYPOINT_MAX_REVISION_MB:-500}"
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 1g
+    cpus: 1.5
+    pids_limit: 512
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  ts-waypoint:
+    image: tailscale/tailscale:v1.106.6@sha256:b6f00ab1c0a8423591e587847c58ac21f64c043fc644a161a7f85791dbd94f45
+    hostname: ${WAYPOINT_TS_HOSTNAME:-waypoint}
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      # The auth key is single-use: only log in when no node state exists yet.
+      TS_AUTH_ONCE: "true"
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_EXTRA_ARGS: ${WAYPOINT_TS_EXTRA_ARGS:-}
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+    # Dockhand can recreate this container from inspect alone. Compose inline
+    # configs are copied to the old writable layer and would be lost.
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        mkdir -p /config
+        cat > /config/serve.json <<'SERVE'
+        {
+          "TCP": { "443": { "HTTPS": true } },
+          "Web": {
+            "$${TS_CERT_DOMAIN}:443": {
+              "Handlers": { "/": { "Proxy": "http://127.0.0.1:7410" } }
+            }
+          }
+        }
+        SERVE
+        exec /usr/local/bin/containerboot
+    mem_limit: 256m
+    cpus: 0.5
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  # A future reader-deploy service will use the same WAYPOINT_VERSION.
+
+volumes:
+  writer-data:
+  tailscale-state:
