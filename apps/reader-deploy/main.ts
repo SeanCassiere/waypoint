@@ -1,11 +1,11 @@
 import { execFile, execFileSync } from "node:child_process";
 import { writeFileSync, readFileSync, rmSync, mkdtempSync } from "node:fs";
-import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import { z } from "zod";
 
 import { cloudflare, reconcile, smoke } from "./deploy.ts";
+import { Failure, start, stage } from "./retry.ts";
 
 process.umask(0o077);
 const build = z
@@ -16,47 +16,76 @@ const env = process.env;
 const health = "/tmp/ready";
 rmSync(health, { force: true });
 
-async function attempt() {
+// Translate the shared generator's validation failures using an allowlist.
+function render(args: string[]) {
+  try {
+    return execFileSync(process.execPath, args, { env: {}, stdio: "pipe", encoding: "utf8" });
+  } catch (error) {
+    const flags: Record<string, string> = {
+      name: "READER_WORKER",
+      domain: "READER_DOMAIN",
+      dataset: "READER_DATASET",
+      "ratelimit-namespace": "READER_RATELIMIT_NAMESPACE",
+      "workers-dev": "READER_WORKERS_DEV",
+    };
+    const stderr = z.object({ stderr: z.string() }).safeParse(error).data?.stderr;
+    for (const [flag, key] of Object.entries(flags)) {
+      if (stderr?.trim() === "reader-config: invalid --" + flag)
+        throw new Failure("Settings: invalid " + key);
+    }
+    throw new Failure("Settings: could not render Wrangler configuration");
+  }
+}
+
+async function attempt(fresh: boolean) {
   const required = (name: string) => {
-    if (!env[name]) throw Error();
+    if (!env[name]) throw new Failure("Settings: missing " + name);
     return env[name];
   };
   const account = required("CLOUDFLARE_ACCOUNT_ID");
   const token = required("CLOUDFLARE_API_TOKEN");
-  if (!/^[a-f0-9]{32}$/.test(account)) throw Error();
+  if (!/^[a-f0-9]{32}$/.test(account)) throw new Failure("Settings: invalid CLOUDFLARE_ACCOUNT_ID");
   const domain = required("READER_DOMAIN");
   const name = required("READER_WORKER");
   const config = z
     .record(z.string(), z.unknown())
     .parse(
       JSON.parse(
-        execFileSync(
-          process.execPath,
-          [
-            "/app/reader-config.mjs",
-            "--main",
-            "/app/index.js",
-            "--template",
-            "/app/wrangler.jsonc",
-            "--name",
-            name,
-            "--domain",
-            domain,
-            "--dataset",
-            required("READER_DATASET"),
-            "--ratelimit-namespace",
-            required("READER_RATELIMIT_NAMESPACE"),
-            "--workers-dev",
-            env.READER_WORKERS_DEV || "false",
-          ],
-          { env: {}, stdio: "pipe", encoding: "utf8" },
-        ),
+        render([
+          "/app/reader-config.mjs",
+          "--main",
+          "/app/index.js",
+          "--template",
+          "/app/wrangler.jsonc",
+          "--name",
+          name,
+          "--domain",
+          domain,
+          "--dataset",
+          required("READER_DATASET"),
+          "--ratelimit-namespace",
+          required("READER_RATELIMIT_NAMESPACE"),
+          "--workers-dev",
+          env.READER_WORKERS_DEV || "false",
+        ]),
       ),
     );
   config.vars = { WAYPOINT_BUILD_SHA: build.sha };
   // Explicit defaults replace inherited secrets when moving between S3 and R2.
   const r2 = env.R2_ACCOUNT_ID || (env.WAYPOINT_S3_ENDPOINT ? account : required("R2_ACCOUNT_ID"));
-  if (!/^[A-Za-z0-9-]{1,63}$/.test(r2)) throw Error();
+  if (!/^[A-Za-z0-9-]{1,63}$/.test(r2)) throw new Failure("Settings: invalid R2_ACCOUNT_ID");
+  if (env.WAYPOINT_S3_ENDPOINT) {
+    const endpoint = URL.parse(env.WAYPOINT_S3_ENDPOINT);
+    if (
+      !endpoint ||
+      !["https:", "http:"].includes(endpoint.protocol) ||
+      endpoint.username ||
+      endpoint.password ||
+      endpoint.hash ||
+      endpoint.search
+    )
+      throw new Failure("Settings: invalid WAYPOINT_S3_ENDPOINT");
+  }
   const secrets = {
     TURSO_DATABASE_URL: required("TURSO_DATABASE_URL"),
     TURSO_READONLY_TOKEN: required("TURSO_READONLY_TOKEN"),
@@ -106,8 +135,9 @@ async function attempt() {
         rmSync(dir + "/secrets.json", { force: true });
       }
     };
-    if (check) return await upload("offline check");
+    if (check) return await stage("Upload: offline check", () => upload("offline check"));
     return await reconcile({
+      fresh,
       config,
       secrets,
       build,
@@ -121,17 +151,7 @@ async function attempt() {
   }
 }
 
-let delay = 30000;
-async function start(): Promise<void> {
-  const reason = await attempt().catch(() => "check settings, permissions and network");
-  if (!reason) return;
-  console.error("Reader deployment:", reason);
-  if (check) process.exit(1);
-  await sleep(delay);
-  delay = Math.min(delay * 2, reason === "waiting for Turso migrations" ? 60000 : 900000);
-  return start();
-}
-await start();
+if (!(await start(attempt, { check }))) process.exit(1);
 if (!check) {
   writeFileSync(health, "ok");
   console.log("Reader ready", build.version);

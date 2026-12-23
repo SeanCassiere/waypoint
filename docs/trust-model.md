@@ -148,6 +148,14 @@ is suppressed. The settings digest, including secrets, is in authenticated
 Cloudflare metadata only. Treat access to deployment history as sensitive.
 The image has no socket, inbound listener or persistent state. It queries
 the configured Turso origin over HTTPS and checks the live reader anonymously.
+The deployer maps `turso://` and `libsql://` to HTTPS and accepts HTTPS directly.
+It uses the provisioning guide’s `/v2/pipeline` endpoint to reject redirects
+on the authenticated request. The current reader client cannot set that policy.
+Diagnostics use fixed stage and variable names, migration IDs from the image,
+HTTP status and numeric API codes, Worker version IDs and retry times. They
+omit raw exceptions, provider messages, URLs and credential values. Each
+container start permits one immediate attempt after a previous rollback.
+Avoid health-based restart automation that would defeat the six-hour pause.
 Do not run competing deployers. Rollback restores a Worker version, including
 its credentials, so revoke compromised credentials at the provider.
 

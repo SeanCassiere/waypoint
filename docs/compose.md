@@ -78,7 +78,7 @@ directory, bind mount and project name intact.
 ## Deploy a Cloudflare reader
 
 For either file, enable the `reader` profile with `COMPOSE_PROFILES=reader` in
-the stack variables or `.env`. Run `docker compose up -d`. In Dockhand check
+the stack variables or `.env`. Run `docker compose up -d --wait`. In Dockhand check
 that the stack preview includes `reader-deploy`. If the agent ignores profiles,
 remove `profiles: [reader]` from that service in the main file. No other file,
 socket, volume or port is needed. Leave the profile disabled to run only the
@@ -109,18 +109,31 @@ two deployers at the same Worker. To switch back, stop the service and use
 `upgrade.sh --force` with the original target settings and release argument
 so its saved fingerprint cannot skip the takeover.
 
-The service starts unhealthy until the synced database contains every
-Waypoint migration shipped with this release. It polls after 30 seconds,
-then every minute. A private version message identifies the build, settings
-and previous Worker version. A verified deployment needs no further work.
-Otherwise Wrangler uploads code and secrets together. The deployer checks
-the live version, database and bucket, denial headers, home and robots file
-up to six times, ten seconds apart. On failure it restores the previous
-Worker version and waits six hours before trying that configuration again.
-Rollback covers versioned bindings and code. Review domain and workers.dev
-changes separately because Cloudflare manages triggers outside versions.
-On first install there is no rollback target. The service keeps checking
-while DNS and TLS provision. Other retries back off from 30 seconds to
-15 minutes. Restarting resumes an unfinished deployment from Cloudflare.
-After success the container stays idle until restarted, so automatic image
-updates can replace it and manual changes stay in place.
+The deployer starts in Docker’s `starting` state. It becomes healthy as soon
+as deployment succeeds. After a five-minute grace period, repeated failed
+checks make it unhealthy and `docker compose up -d --wait` can return an error.
+The service keeps running and retrying. Use `docker compose logs reader-deploy`
+to see the failing stage and next attempt time. If migrations are missing,
+start the matching writer for that database and let it sync. The service
+checks every minute for all the synced migrations in this release. Use the
+same Turso URL as the reader (`turso://`, `libsql://` or `https://`).
+
+A private version message identifies the build, settings and previous Worker
+version. A verified deployment needs no further work. Otherwise Wrangler
+uploads code and secrets together. The deployer checks the live version,
+database and bucket, denial headers, home and robots file. It retries failed
+checks every ten seconds for at least two minutes before restoring the previous
+Worker version. Rollback covers versioned bindings and code. Review domain and
+workers.dev changes separately because Cloudflare manages triggers outside
+versions. On first install there is no rollback target. The service keeps
+checking while DNS and TLS provision.
+
+After rollback, automatic retries pause for six hours. If you fix the cause
+sooner, run `docker compose restart reader-deploy` to try again immediately.
+Use `docker compose up -d --wait` to apply changed settings. Every container
+start bypasses the previous cooldown, so disable external watchdogs that
+restart unhealthy containers. Docker’s `unless-stopped` policy leaves a running
+unhealthy container alone. Other retries back off from 30 seconds to 15 minutes.
+Restarting resumes an unfinished deployment from Cloudflare. After success
+the container stays idle until restarted, so automatic image updates can
+replace it and manual changes stay in place.

@@ -26,5 +26,5 @@ LABEL org.opencontainers.image.licenses="MIT" \
     org.opencontainers.image.revision=$WAYPOINT_BUILD_SHA
 ENV WAYPOINT_BUILD_SHA=$WAYPOINT_BUILD_SHA
 USER 1000:1000
-HEALTHCHECK --interval=10s --timeout=3s --retries=3 CMD ["test","-f","/tmp/ready"]
+HEALTHCHECK --start-period=5m --start-interval=2s --interval=10s --timeout=3s --retries=3 CMD ["test","-f","/tmp/ready"]
 ENTRYPOINT ["node","main.ts"]
