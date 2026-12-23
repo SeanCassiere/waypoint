@@ -100,7 +100,10 @@ jobs:
             'cmp /app/LICENSE - && test -s /app/THIRD_PARTY_NOTICES.md' < LICENSE
           base="$(git merge-base HEAD origin/main)"
           if [[ "$base" == "$GITHUB_SHA" ]]; then base="$(git rev-parse HEAD^)"; fi
-          git archive "$base" | docker build -f apps/writer/Dockerfile --build-arg "WAYPOINT_BUILD_SHA=$base" -t waypoint-writer:base -
+          base_dir="$(mktemp -d)"
+          trap 'rm -rf "$base_dir"' EXIT
+          git archive "$base" | tar -x -C "$base_dir"
+          docker build -f "$base_dir/apps/writer/Dockerfile" --build-arg "WAYPOINT_BUILD_SHA=$base" -t waypoint-writer:base "$base_dir"
           bash scripts/writer-image-test.sh waypoint-writer:ci
           bash scripts/compose-test.sh waypoint-writer:base waypoint-writer:ci "$base" "$GITHUB_SHA"
       - name: Build and start reader deployer

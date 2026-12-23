@@ -14,9 +14,9 @@ step() { echo "--- $*"; }
 fail() { echo "$*" >&2; exit 1; }
 cleanup() {
   if declare -F standalone >/dev/null; then
-    standalone down --volumes
+    standalone down --volumes || true
   elif declare -F fresh >/dev/null; then
-    fresh down --volumes
+    fresh down --volumes || true
   fi
   docker image rm "$published:$name-first" "$published:$name-second" >/dev/null || true
   rm -rf "$work"
@@ -59,6 +59,7 @@ fresh config --format json | jq -e --arg port "$port" '
   .environment.WAYPOINT_BASE_URL == ("http://127.0.0.1:" + $port) and
   (.ports | length == 1 and .[0].host_ip == "127.0.0.1")' >/dev/null
 WAYPOINT_VERSION="$name-second" fresh up -d --wait --pull never
+curl -fsS "http://127.0.0.1:$port/healthz" | grep -q "$old_sha"
 url="http://127.0.0.1:$port/api/collections"
 printf 'standalone note' > "$work/notes.md"
 note="$(curl -fsS -F 'meta={"title":"Standalone","head_path":"notes.md"}' \
@@ -66,6 +67,7 @@ note="$(curl -fsS -F 'meta={"title":"Standalone","head_path":"notes.md"}' \
 read_note() { curl -fsS "$url/$note?include_head=1" | grep -q 'standalone note'; }
 fresh down
 fresh up -d --wait --pull never
+curl -fsS "http://127.0.0.1:$port/healthz" | grep -q "$new_sha"
 read_note
 before="$(fresh ps -q writer)"
 WAYPOINT_VERSION="$name-second" fresh up -d --wait --pull never

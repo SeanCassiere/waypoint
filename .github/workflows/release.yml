@@ -14,9 +14,9 @@ name: Release
 # release-please, only scripts/release-publish-check.sh, which checks the release, its tag and its
 # commit and sets the same outputs, and the publishing jobs run exactly as for a new release.
 #
-# Nothing here uses the Turborepo remote cache: no TURBO_* credentials are set, the Dockerfile turns
-# turbo's caches off, and the reader builds with plain `pnpm --filter`. Every third-party action is
-# pinned by commit; every job gets only the permissions it needs.
+# Nothing here uses the Turborepo remote cache: no TURBO_* credentials are set, both Dockerfiles
+# disable Turbo caching, and every third-party action is pinned by commit. Each job gets only
+# the permissions it needs.
 on:
   push:
     branches: [main]
