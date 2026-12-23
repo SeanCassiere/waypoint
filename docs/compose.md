@@ -88,7 +88,8 @@ Set the writer's `WAYPOINT_PUBLIC_BASE_URL=https://share.example.com` to the
 reader's origin. Keep the writer's share key and write credentials on the
 writer. Supply the following [provisioned values](provisioning.md) as private
 stack variables. For takeover, stop the old deployment automation and reuse
-each target's exact values. This updates the same Worker in place.
+each target's exact values. This updates the same Worker in place. Double-check the domain before starting.
+Unattended Wrangler can replace a conflicting DNS record or custom domain.
 
 | Stack variable | Existing source for target `t` |
 | --- | --- |

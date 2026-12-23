@@ -54,6 +54,9 @@ async function attempt() {
       ),
     );
   config.vars = { WAYPOINT_BUILD_SHA: build.sha };
+  // Explicit defaults replace inherited secrets when moving between S3 and R2.
+  const r2 = env.R2_ACCOUNT_ID || (env.WAYPOINT_S3_ENDPOINT ? account : required("R2_ACCOUNT_ID"));
+  if (!/^[A-Za-z0-9-]{1,63}$/.test(r2)) throw Error();
   const secrets = {
     TURSO_DATABASE_URL: required("TURSO_DATABASE_URL"),
     TURSO_READONLY_TOKEN: required("TURSO_READONLY_TOKEN"),
@@ -62,22 +65,18 @@ async function attempt() {
         (key) => [key, required(key)],
       ),
     ),
-    WAYPOINT_S3_ENDPOINT: "",
-    WAYPOINT_S3_REGION: "",
-    R2_ACCOUNT_ID: "",
+    WAYPOINT_S3_ENDPOINT: env.WAYPOINT_S3_ENDPOINT || "https://" + r2 + ".r2.cloudflarestorage.com",
+    WAYPOINT_S3_REGION: env.WAYPOINT_S3_REGION || "auto",
+    R2_ACCOUNT_ID: r2,
   };
-  // Wrangler inherits omitted secrets, so explicitly clear any former S3 override.
-  secrets.WAYPOINT_S3_ENDPOINT = env.WAYPOINT_S3_ENDPOINT || "";
-  secrets.WAYPOINT_S3_REGION = env.WAYPOINT_S3_REGION || "auto";
-  secrets.R2_ACCOUNT_ID =
-    env.R2_ACCOUNT_ID || (secrets.WAYPOINT_S3_ENDPOINT ? "" : required("R2_ACCOUNT_ID"));
   const dir = mkdtempSync("/tmp/reader-");
   try {
     writeFileSync(dir + "/wrangler.json", JSON.stringify(config));
     const wrangler = (...args: string[]) =>
       promisify(execFile)(
-        "/app/node_modules/.bin/wrangler",
-        [...args, "--config", "wrangler.json"],
+        // Run the pinned CLI directly so a timeout kills the process doing the upload.
+        process.execPath,
+        ["/app/node_modules/wrangler/wrangler-dist/cli.js", ...args, "--config", "wrangler.json"],
         {
           cwd: dir,
           timeout: 120000,

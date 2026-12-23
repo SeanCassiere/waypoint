@@ -51,7 +51,10 @@ function fixture(t: TestContext) {
       assert.equal(options.headers.authorization, "Bearer read-only");
       assert.match(options.body, /SELECT id FROM schema_migrations/);
       return Response.json({
-        results: [{ response: { result: { rows: state.rows.map((value) => [{ value }]) } } }],
+        results: [
+          { response: { result: { rows: state.rows.map((value) => [{ value }]) } } },
+          { type: "ok", response: { type: "close" } },
+        ],
       });
     }
     if (url.host === "reader.example.test") {
@@ -78,6 +81,10 @@ function fixture(t: TestContext) {
           annotations: z.object({ "workers/message": z.string() }),
         })
         .parse(JSON.parse(options.body));
+      assert.equal(
+        url.search,
+        body.annotations["workers/message"].startsWith("rollback ") ? "?force=true" : "",
+      );
       state.live = body.versions[0].version_id;
       state.writes.push(state.live);
       state.message = body.annotations["workers/message"];
@@ -171,4 +178,24 @@ await test("first deployment waits for DNS without uploading again", async (t) =
   state.healthy = true;
   assert.equal(await run(), undefined);
   assert.equal(state.versions.size, 2);
+});
+
+await test("a replacement image skips an interrupted predecessor and a restored version stays put", async (t) => {
+  const { state, run, build } = fixture(t);
+  state.rows = migrations;
+  await run();
+  const verified = state.live;
+  build.version = "2.0.0";
+  state.kill = true;
+  await assert.rejects(run());
+  state.kill = false;
+  state.apiError = false;
+  build.version = "3.0.0";
+  state.healthy = false;
+  assert.equal(await run(), "rolled back");
+  assert.equal(state.live, verified);
+  build.version = "1.0.0";
+  assert.equal(await run(), undefined);
+  assert.equal(state.live, verified);
+  assert.equal(state.triggers, undefined);
 });

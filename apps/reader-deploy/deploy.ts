@@ -15,27 +15,24 @@ export type Secrets = {
 const idSchema = z.string().regex(/^[a-zA-Z0-9-]{1,64}$/);
 const annotations = z.record(z.string(), z.string()).nullish();
 const deploymentsSchema = z.object({
-  deployments: z.array(
-    z.object({
-      versions: z.tuple([z.object({ version_id: idSchema, percentage: z.literal(100) })]),
-      annotations,
-      created_on: z.string(),
-    }),
-  ),
+  deployments: z.array(z.unknown()),
+});
+const singleDeployment = z.object({
+  versions: z.tuple([z.object({ version_id: idSchema, percentage: z.literal(100) })]),
+  annotations,
+  created_on: z.string(),
 });
 const apiResponse = z.object({
   success: z.boolean(),
   errors: z.array(z.object({ code: z.number() })).optional(),
   result: z.unknown().optional(),
 });
-const pipeline = z.object({
-  results: z.array(
-    z.object({
-      response: z
-        .object({ result: z.object({ rows: z.array(z.tuple([z.object({ value: z.string() })])) }) })
-        .optional(),
-    }),
-  ),
+// The second response acknowledges close and has no rows.
+const pipeline = z.object({ results: z.array(z.unknown()) });
+const execution = z.object({
+  response: z
+    .object({ result: z.object({ rows: z.array(z.tuple([z.object({ value: z.string() })])) }) })
+    .optional(),
 });
 async function request(url: string | URL, options: RequestInit = {}) {
   return fetch(url, { redirect: "error", signal: AbortSignal.timeout(15000), ...options });
@@ -58,7 +55,8 @@ export async function ready(secrets: Secrets) {
     }),
   });
   if (!response.ok) throw Error();
-  const rows = pipeline.parse(await response.json()).results[0]?.response?.result?.rows;
+  const rows = execution.parse(pipeline.parse(await response.json()).results[0]).response?.result
+    .rows;
   return migrations.every((id) => rows?.some(([cell]) => cell.value === id));
 }
 
@@ -90,8 +88,8 @@ export function cloudflare(account: string, token: string, name: string) {
   return {
     async current() {
       const { deployments } = deploymentsSchema.parse(await api("/deployments"));
-      const current = deployments[0];
-      if (!current) return { id: null };
+      if (!deployments.length) return { id: null };
+      const current = singleDeployment.parse(deployments[0]);
       const id = current.versions[0].version_id;
       const version = z.object({ annotations }).parse(await api("/versions/" + id));
       return {
@@ -101,8 +99,10 @@ export function cloudflare(account: string, token: string, name: string) {
         created: Date.parse(current.created_on),
       };
     },
-    async activate(id: string, message: string) {
-      await api("/deployments", {
+    async activate(id: string, message: string, rollback = false) {
+      // Cloudflare refuses a rollback across changed secrets without force (10220).
+      // Only the recorded predecessor is eligible, after rechecking the live ID.
+      await api(rollback ? "/deployments?force=true" : "/deployments", {
         strategy: "percentage",
         versions: [{ version_id: id, percentage: 100 }],
         annotations: { "workers/message": message },
@@ -176,10 +176,15 @@ export async function reconcile({
     Date.now() - live.created < 6 * 3600000
   )
     return "rollback cooldown";
-  if (live.state === verified) return undefined;
-  const resume = live.message?.startsWith(prefix);
-  const previous = resume ? live.message?.slice(prefix.length) : live.id;
-  if (previous && !/^[A-Za-z0-9-]{1,64}$/.test(previous)) throw Error();
+  // A deployment made by Wrangler carries the version message. A successful
+  // verification or rollback replaces the deployment message only. Preserve the
+  // last good predecessor across interrupted upgrades, even to a different build.
+  const marker = /^waypoint ([a-zA-Z0-9_-]{43}) ([a-zA-Z0-9-]{1,64})$/.exec(live.message ?? "");
+  const settled =
+    marker && (live.state === "verified " + marker[1] || live.state?.startsWith("rollback "));
+  const resume = marker?.[1] === key;
+  if (resume && settled) return undefined;
+  const previous = marker && !settled ? marker[2] : live.id;
   const message = prefix + (previous || "-");
   let uploadFailed = false;
   if (!resume) {
@@ -212,7 +217,7 @@ export async function reconcile({
   } catch {
     if (!previous || previous === "-") return "waiting for first deployment";
     await unchanged();
-    await cf.activate(previous, failed);
+    await cf.activate(previous, failed, true);
     return "rolled back";
   }
   await unchanged();

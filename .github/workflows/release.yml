@@ -5,9 +5,9 @@ name: Release
 # release and tag vX.Y.Z (release-please), and the same run publishes it:
 #
 #   image-build  both images, natively on amd64 and arm64, pushed by digest, then started once
-#                on its own architecture (/healthz must report the release's version and commit)
-#   image        the multi-arch index ghcr.io/<owner>/waypoint-writer:X.Y.Z (and X.Y, latest,
-#                sha-<commit>), with a build provenance attestation on its digest
+#                on each architecture (writer health check and offline reader deployment)
+#   image        the multi-arch indexes for waypoint-writer and waypoint-reader-deploy (X.Y.Z, X.Y, latest,
+#                sha-<commit>), with build provenance attestations on both digests
 #   reader       the reader Worker build
 #   bundle       waypoint-deploy-X.Y.Z.tgz (scripts/build-release-bundle.sh, naming the image's
 #                digest), attested and attached to the release
@@ -268,7 +268,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - id: index
-        name: Create the multi-arch index
+        name: Create the multi-arch indexes
         env:
           VERSION: ${{ needs.release-please.outputs.version }}
           SHA: ${{ needs.release-please.outputs.sha }}
@@ -276,10 +276,14 @@ jobs:
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::unexpected version: $VERSION"; exit 1; }
           for kind in writer reader-deploy; do
+            files=(digests/"$kind"/*)
+            [[ ${#files[@]} == 2 ]] || { echo "::error::expected two platform images for $kind"; exit 1; }
+            for f in "${files[@]}"; do [[ "${f##*/}" =~ ^[0-9a-f]{64}$ ]] || exit 1; done
+          done
+          for kind in writer reader-deploy; do
             IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/waypoint-$kind"
             sources=()
             for f in digests/"$kind"/*; do sources+=("$IMAGE@sha256:${f##*/}"); done
-            [[ ${#sources[@]} == 2 ]] || { echo "::error::expected two platform images, got ${#sources[@]}"; exit 1; }
             docker buildx imagetools create \
               -t "$IMAGE:$VERSION" -t "$IMAGE:${VERSION%.*}" -t "$IMAGE:latest" -t "$IMAGE:sha-${SHA::7}" \
               "${sources[@]}"
