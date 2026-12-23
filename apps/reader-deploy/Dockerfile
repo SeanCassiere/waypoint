@@ -1,4 +1,4 @@
-FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS build
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS build
 RUN npm install -g --no-audit --no-fund corepack@0.36.0 && corepack enable
 WORKDIR /src
 COPY . .
@@ -12,7 +12,7 @@ ARG WAYPOINT_BUILD_VERSION=""
 # Recreating a container may preserve the old image's environment.
 RUN node -e 'const version=require("./package.json").version; if(process.env.WAYPOINT_BUILD_VERSION && version!==process.env.WAYPOINT_BUILD_VERSION)process.exit(1);require("fs").writeFileSync("/out/build.json",JSON.stringify({version,sha:process.env.WAYPOINT_BUILD_SHA||""}))'
 
-FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
 WORKDIR /app
 COPY --from=build /out/ ./
 COPY --from=build /src/apps/reader/dist/index.js ./
