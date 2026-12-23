@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.11.0](https://github.com/SeanCassiere/waypoint/compare/v0.10.5...v0.11.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **writer:** listen on all interfaces and store data in /data by default in Docker ([#213](https://github.com/SeanCassiere/waypoint/issues/213))
+
+### Features
+
+* **docker:** publish the Cloudflare reader from its own image ([#216](https://github.com/SeanCassiere/waypoint/issues/216)) ([463cfff](https://github.com/SeanCassiere/waypoint/commit/463cfff0c38d70a76d50df2131aa8cb78dc0762c))
+* **docker:** run Waypoint from a single Compose file ([#214](https://github.com/SeanCassiere/waypoint/issues/214)) ([1508647](https://github.com/SeanCassiere/waypoint/commit/15086470a92c02ab0d170418d21b067e04b3fa03))
+* **writer:** listen on all interfaces and store data in /data by default in Docker ([#213](https://github.com/SeanCassiere/waypoint/issues/213)) ([8e9dc42](https://github.com/SeanCassiere/waypoint/commit/8e9dc42c46c0cc0ff565c05bcd05b7d3770d30db))
+
+
+### Documentation
+
+* **docker:** make Docker Compose the main way to run Waypoint ([#217](https://github.com/SeanCassiere/waypoint/issues/217)) ([083b8ed](https://github.com/SeanCassiere/waypoint/commit/083b8eded73fc72607ab6895e53fc17cb6e78664))
+
 ## [0.10.5](https://github.com/SeanCassiere/waypoint/compare/v0.10.4...v0.10.5) (2026-12-23)
 
 
