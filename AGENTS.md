@@ -12,6 +12,8 @@ Read this before changing Waypoint's code or docs. It's written for coding agent
 | `packages/mcp`             | The stdio MCP server bundle and the launcher tarball (`src/launcher.ts`, which must stay backward-compatible)                                          |
 | `apps/writer`              | The writer (Node): API, viewer, queue, committer, sync, restore, rerender; `Dockerfile`; `src/config.ts` reads every setting                           |
 | `apps/reader`              | The public reader (Cloudflare Worker); `wrangler.jsonc` is a generic template that each deploy renders per instance                                    |
+| `docker/`                  | Standalone Compose files for loopback and Tailscale                                                                                                    |
+| `apps/reader-deploy`       | Docker service that publishes and checks a reader Worker                                                                                               |
 | `deploy/`                  | `upgrade.sh` and its library, `instance.env.example`, the Compose files, the ops workflow template, the runbook ([deploy/README.md](deploy/README.md)) |
 | `skills/waypoint/SKILL.md` | Agent-facing usage guidance, also served by every writer at `/mcp/skill/SKILL.md`                                                                      |
 | `scripts/`                 | Dev helpers, CI checks and release tooling                                                                                                             |
@@ -38,8 +40,8 @@ Before changing anything that affects access, credentials, share links, content 
    `ci-ok` passes only if every one of them succeeds. CI also runs on release-please's release PR: GitHub holds those `pull_request` runs for approval (GITHUB_TOKEN opened the PR), and the release workflow approves them; if GitHub refuses, approve them on the PR before merging it ([docs/releasing.md](docs/releasing.md#cutting-a-release), D59). Dependabot ([.github/dependabot.yml](.github/dependabot.yml)) opens grouped weekly update PRs that go through the same CI.
 
 2. Merge to `main`. CI runs again on `main`, and release-please updates its release PR. **A merge deploys nothing**: no instance runs code from `main` until it's released.
-3. Merging the release PR publishes a release ([docs/releasing.md](docs/releasing.md), D56): the attested multi-arch writer image `ghcr.io/seancassiere/waypoint-writer:X.Y.Z` and the attested deploy bundle `waypoint-deploy-X.Y.Z.tgz`, and dispatches the deploy workflow of an ops repository if one is configured. That is how the maintainer's instance deploys: its private ops repository, which holds the deploy runner, verifies and runs the release's `upgrade.sh` (D58). If the merge starts no release run, recover as in [docs/releasing.md](docs/releasing.md#if-the-release-doesnt-start): a plain manual run works only while the release commit is still the head of `main`; after that, a maintainer creates the release and runs `release.yml` with `publish_tag` (D61).
-4. Each instance deploys releases with the bundle's `upgrade.sh` ([docs/self-hosting.md](docs/self-hosting.md), [deploy/README.md](deploy/README.md)), by hand or from its own ops repository. `upgrade.sh current-checkout` deploys a local checkout instead, by hand, for development or an instance that builds its own.
+3. Merging the release PR publishes a release ([docs/releasing.md](docs/releasing.md), D56): attested multi-arch writer and reader-deploy images on GHCR and the attested deploy bundle `waypoint-deploy-X.Y.Z.tgz`, and dispatches the deploy workflow of an ops repository if one is configured. The optional ops workflow verifies releases before deploying (D58). If publishing fails to start, follow [release recovery](docs/releasing.md#if-the-release-doesnt-start) (D61).
+4. Instances pull published images with Compose or an updater ([self-hosting](docs/self-hosting.md)). The [script runbook](deploy/README.md) covers `upgrade.sh`, including local builds with `current-checkout`.
 
 No workflow in this repository runs on a self-hosted runner, and CI fails if one does (D58, [docs/trust-model.md](docs/trust-model.md#deploy-pipeline)).
 
@@ -102,8 +104,7 @@ Agent-facing usage guidance lives in the skill [skills/waypoint/SKILL.md](skills
 
 If you're asked to install, upgrade or operate a Waypoint instance (rather than change the code), follow [docs/self-hosting.md](docs/self-hosting.md) and the runbook [deploy/README.md](deploy/README.md), and the instance operator's own notes. In short:
 
-- Deploy only through `upgrade.sh` with the instance's `instance.env`; it fetches and verifies a release before touching anything, health-gates each component and rolls back on failure. Rolling back is deploying the older version.
-- `upgrade.sh` and its `compose` passthrough touch only the instance's own Compose project. Never run global Docker cleanups (`docker system prune`, `docker image prune -a`, `docker volume prune`), never restart the Docker daemon or the host's Tailscale daemon, and never `docker compose down --volumes` with the Tailscale overlay (the state volume holds the node's identity).
+- Use the operator’s existing deployment method. With [Compose](docs/compose.md), preserve the project, mounts and settings. Check provenance and health and roll back manually if necessary. For script-managed instances use `upgrade.sh` with the instance’s `instance.env`. Never run global Docker cleanups (`docker system prune`, `docker image prune -a`, `docker volume prune`), never restart the Docker daemon or the host's Tailscale daemon, and never `docker compose down --volumes` with the Tailscale overlay (the state volume holds the node's identity).
 - Never print, log, commit, or bake into images the contents of an instance's env files (by default in `~/.config/waypoint/`). `instance.env` holds no secrets, but the files it names do.
 
 ## Provisioning

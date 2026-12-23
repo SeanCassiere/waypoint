@@ -27,8 +27,7 @@ that agents can also read back to pick up each other's work.
 - **Optional public sharing.** A read-only Cloudflare Worker serves only what a share link allows:
   follow-latest or pinned links, expiry, revocation within seconds, sandboxed content, one uniform
   404 for everything else. The public side can never write.
-- **One deploy path.** A published, multi-arch, provenance-attested image and a deploy bundle with
-  `upgrade.sh`: install, upgrade, health-gated rollback, all from one `instance.env`.
+- **Docker Compose.** Run the writer and optional Cloudflare reader deployer from published multi-architecture images.
 
 ## How it fits together
 
@@ -50,31 +49,32 @@ that agents can also read back to pick up each other's work.
 ```
 
 The **writer** has no login: being able to reach it is the credential, so it only ever listens on
-a network you trust. Start with the tier you need and add the others later
+a network you trust. Choose cloud sync before starting. It needs a fresh data directory
 ([self-hosting guide](docs/self-hosting.md)):
 
 | Tier | What you get | What you need |
 |---|---|---|
-| 0. Local-only | The writer on `127.0.0.1`, for agents on the same machine | Docker |
-| 1. Tailscale | The writer at `https://waypoint.<tailnet>.ts.net` for every device on your tailnet | A Tailscale account |
+| 0. Local-only | The writer on `127.0.0.1`, for agents on the same machine | Docker Engine 25+, Compose 2.24+ |
+| 1. Tailscale | The writer at `https://waypoint.<tailnet>.ts.net` for every device on your tailnet | A Tailscale account and trusted devices |
 | 2. Cloud sync | The host is no longer the only copy | A Turso database, an R2 or S3-compatible bucket |
-| 3. Public reader | Read-only share links on your own domain | Cloudflare Workers and a zone |
+| 3. Public reader | Read-only share links on your own domain | Cloud sync, Cloudflare Workers and a zone |
 
 ## Quickstart
 
-Run a local-only writer with a named Docker volume. The writer has no login, so publish
-only on loopback and avoid host networking.
+For local-only storage, start in an empty directory. Replace `X.Y.Z` with a
+[release](https://github.com/SeanCassiere/waypoint/releases) containing the standalone files. To use cloud sync instead,
+[configure it before starting](docs/self-hosting.md#tier-2-cloud-sync).
 
-```bash
-docker run -d --name waypoint --restart unless-stopped \
-  -p 127.0.0.1:7410:7410 -e WAYPOINT_SYNC=off \
-  -v waypoint-data:/data \
-  ghcr.io/seancassiere/waypoint-writer:latest
+```sh
+release=vX.Y.Z
+curl -fsSLO "https://raw.githubusercontent.com/SeanCassiere/waypoint/$release/docker/compose.yaml"
+docker compose up -d --wait
 ```
 
-Open <http://127.0.0.1:7410>. Back up the volume and reuse it when replacing the container.
-If you already have data, keep your existing mount. For a different host port, also set
-[`WAYPOINT_BASE_URL`](docs/configuration.md) to the URL you open in your browser.
+Open <http://127.0.0.1:7410>. Keep the writer private and back up the
+`waypoint_writer-data` volume. This quickstart uses the selected Compose file
+and the latest published image. See [self-hosting](docs/self-hosting.md) for
+release files, Tailscale and sharing.
 
 **Connect an agent:** open <http://127.0.0.1:7410/mcp>. It has copy-paste setup for Claude Code
 and Codex, and the commands that install the agent skill
@@ -90,15 +90,15 @@ and Codex, and the commands that install the agent skill
 Then ask your agent to publish its plan to Waypoint. The launcher fetches the current MCP server
 from the writer on every start, so upgrading the writer upgrades every agent's next session.
 
-For a lasting install, use the deploy bundle and `upgrade.sh` instead, which add health-gated
-upgrades and rollback, verify each release's provenance, and add Tailscale, cloud sync and the
-public reader when you want them: [docs/self-hosting.md](docs/self-hosting.md).
+[Maintain your stack](docs/compose.md) with Compose or an image updater. The optional
+[deploy script](deploy/README.md) adds release verification and health-gated rollback.
 
 ## Documentation
 
 | Doc | What it covers |
 |---|---|
 | [Self-hosting](docs/self-hosting.md) | Run your own instance: local-only, Tailscale, cloud sync, public reader; upgrading and rolling back |
+| [Docker operations](docs/compose.md) | Check images, update, roll back, back up and recover |
 | [Operating an instance](deploy/README.md) | The `upgrade.sh` runbook: what a deploy does, state, rollback, logs, re-rendering |
 | [Configuration](docs/configuration.md) | Every writer, MCP and reader setting, with defaults |
 | [Provisioning](docs/provisioning.md) | Step by step: every account, token, bucket and DNS item for cloud sync and the public reader |
@@ -126,6 +126,8 @@ public reader when you want them: [docs/self-hosting.md](docs/self-hosting.md).
 | `packages/mcp` | Stdio MCP server for agents, and the launcher tarball the writer serves |
 | `apps/writer` | The writer: API, viewer, queue, committer, sync, restore; its Dockerfile |
 | `apps/reader` | The public read-only reader (Cloudflare Worker) and its Wrangler config template |
+| `docker/` | Standalone Compose files for loopback and Tailscale |
+| `apps/reader-deploy` | Docker service that publishes the public reader |
 | `deploy/` | `upgrade.sh` (install, upgrade, rollback), `instance.env.example`, the Compose files (writer, Tailscale overlay), the ops deploy workflow template, the operator runbook |
 | `skills/waypoint` | The agent skill: when and how agents should use Waypoint (also served at `/mcp/skill/SKILL.md`) |
 | `scripts/` | Dev helpers (`fetch-tursodb.sh`, `demo-writer.ts`, `demo-reader.ts` (the public reader over a demo writer's data), `snapshot-pages.ts` (byte-for-byte HTML snapshot of the writer's pages over a seeded demo data directory, to prove a refactor changes no markup), `live-smoke.ts`); CI checks (`check-core-imports.mjs`, `check-owner-strings.sh`, `check-hosted-runners.ts`, `install-test.sh`, `deploy-dry-run.sh`); third-party notices (`third-party-notices.ts`: `pnpm notices`, `pnpm notices:check`; `inlined-packages.json`, the packages each bundle inlines, checked by the MCP build and `tests/inlined-packages.test.ts`; `license-texts/`); release tooling (`build-release-bundle.sh`, `release-dispatch-target.sh`, `release-pr-approve.sh`, `release-publish-check.sh`, `release-dry-run.sh`) |

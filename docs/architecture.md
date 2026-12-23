@@ -64,7 +64,7 @@ Running a statement prepared before a schema change aborts the process inside th
 - Agents without the MCP server can use the HTTP API's multipart endpoint with `curl`.
 
 ### Reader
-- A Cloudflare Worker on the instance's own domain, one per environment (for example `share.example.com` for prod and a dev twin on `share-dev.example.com`). `upgrade.sh` deploys each one after the writer ([deploy/README.md](../deploy/README.md#public-reader-workers)).
+- A Cloudflare Worker on the instance's own domain, one per environment (for example `share.example.com` for prod and a dev twin on `share-dev.example.com`). The [reader-deploy container](compose.md#deploy-a-cloudflare-reader) waits for synced migrations before publishing. Alternatively, `upgrade.sh` deploys each Worker after the writer ([deploy/README.md](../deploy/README.md#public-reader-workers)).
 - Reads metadata from Turso through `@tursodatabase/serverless` with a **read-only** token, and reads blobs through R2's S3 API with bucket-scoped **Object Read only** credentials (D38).
 - Serves only what a share link permits. See [public-reader.md](public-reader.md).
 

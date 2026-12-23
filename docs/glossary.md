@@ -12,7 +12,10 @@ A self-hosted, private store for the artifacts agents produce: plans, screenshot
 The owner's private Tailscale network: their machines and the agents running on them. Everything on the tailnet is **trusted**. An instance without Tailscale has the writer host's loopback as its private network instead, with the same trust. See [trust-model.md](trust-model.md).
 
 **Writer**
-A Waypoint instance running on the tailnet in *write mode*. It accepts writes from agents, renders content, serves the viewer, keeps a local replica of the database, and syncs to the cloud. Writers have no auth: being on the tailnet is the credential. An instance runs one writer today, and the design allows several.
+A Waypoint instance running on loopback or the tailnet in *write mode*. It accepts writes from agents, renders content, serves the viewer, keeps a local replica of the database, and optionally syncs to the cloud. Writers have no auth: being on the tailnet is the credential. An instance runs one writer today, and the design allows several.
+
+**Reader deployer**
+The optional `reader-deploy` container that publishes and checks one Cloudflare Worker. It stays idle after success. The Worker serves requests.
 
 **Reader**
 An instance's Cloudflare Worker on its own public domain (one per environment), running in *read mode*. It's optional. It faces the public internet, is read-only forever, and serves only what a [share link](#access) permits.
