@@ -84,17 +84,17 @@ describe("check-hosted-runners.ts", () => {
 
   it.each([
     ["the self-hosted label", "    runs-on: self-hosted\n"],
-    ["a label list", "    runs-on: [self-hosted, waypoint-deploy]\n"],
+    ["a label list", "    runs-on: [self-hosted, custom-runner]\n"],
     ["a hosted label in a list", "    runs-on: [ubuntu-latest]\n"],
     ["a block list", "    runs-on:\n      - self-hosted\n      - linux\n"],
     ["a runner group", "    runs-on:\n      group: deployers\n"],
     ["a flow mapping", "    runs-on: { group: deployers }\n"],
-    ["a lone custom label", "    runs-on: waypoint-deploy\n"],
+    ["a lone custom label", "    runs-on: custom-runner\n"],
     ["a quoted custom label", '    runs-on: "deploy-box"\n'],
     ["an expression other than a matrix value", "    runs-on: ${{ inputs.runner }}\n"],
     [
       "a matrix value that isn't hosted",
-      "    strategy:\n      matrix:\n        runner: [ubuntu-latest, waypoint-deploy]\n    runs-on: ${{ matrix.runner }}\n",
+      "    strategy:\n      matrix:\n        runner: [ubuntu-latest, custom-runner]\n    runs-on: ${{ matrix.runner }}\n",
     ],
     ["a matrix value it can't see", "    runs-on: ${{ matrix.runner }}\n"],
     [

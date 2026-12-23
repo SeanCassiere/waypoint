@@ -37,8 +37,8 @@ Verified on a production instance: an MCP client installed with `npx` from the w
 
 - **Turborepo** (D52) and **tsdown** (D53): cached task graph, signed remote cache in CI, per-package tests from source, a pruned Docker build.
 - **Runtime config for any deployment** (D54): any bucket name (environment marker), any S3-compatible store, local-only mode (`WAYPOINT_SYNC=off`), version and commit on `/healthz` and `/status`.
-- **Docker deployment**: [Compose](self-hosting.md) runs the writer and optional reader deployer. The alternative `deploy/upgrade.sh` (D55) uses one `instance.env` for installation, upgrades and rollback. CI runs it end to end, with a rollback hop. PR previews were dropped, reversing D49.
-- **Releases** (D56): release-please, multi-arch writer and reader deployment images on GHCR and a deploy bundle, all with build provenance attestations; optional automatic deploys through a private ops repository ([releasing.md](releasing.md)).
+- **Docker deployment**: [Compose](self-hosting.md) runs the writer and optional reader deployer. CI tests upgrades and rollback on the same volume.
+- **Releases** (D56): release-please, multi-arch writer and reader deployment images on GHCR with build provenance attestations ([releasing.md](releasing.md)).
 - MIT license, contributor docs, Dependabot, and a CI check that no tracked file names a particular instance.
 
 ## Next

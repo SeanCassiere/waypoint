@@ -49,12 +49,12 @@ Another S3-compatible store works the same way through `WAYPOINT_S3_ENDPOINT` an
 
 - [ ] A deploy token (custom token; permissions in
   [provisioning.md](provisioning.md#23-cloudflare-deploy-api-token)) scoped to your account and the
-  reader's zone only, in `cloudflare.env` on the deploying host. Never a GitHub secret.
+  reader's zone only, in the private stack settings. Never a GitHub secret.
 - [ ] Workers Analytics Engine enabled.
 - [ ] A zone for the reader's domain. The reader's hostname (for example `share.example.com`, and a
   separate one for dev) has no DNS record before its first deploy, and no zone rule (redirects, Bot
   Fight Mode, WAF) matches it.
-- [ ] One [reader deployer](compose.md#deploy-a-cloudflare-reader) per environment, or a target in `instance.env` for the alternative script. Leave workers.dev disabled. Each Worker has:
+- [ ] One [reader deployer](compose.md#deploy-a-cloudflare-reader) per environment. Leave workers.dev disabled. Each Worker has:
   - storage settings and secrets:
     `TURSO_DATABASE_URL`, `TURSO_READONLY_TOKEN`, `R2_ACCOUNT_ID` (or `WAYPOINT_S3_ENDPOINT`),
     `R2_READER_ACCESS_KEY_ID`, `R2_READER_SECRET_ACCESS_KEY`, `R2_BUCKET` and `RAW_CAP_KEY` (the
@@ -84,47 +84,6 @@ Another S3-compatible store works the same way through `WAYPOINT_S3_ENDPOINT` an
 - [ ] Docker Engine 25+ and Compose 2.24+ with one [standalone file](self-hosting.md), protected settings and persistent storage.
 - [ ] [Backups, image updates and rollback](compose.md) tested.
 
-### Alternative deployment with upgrade.sh
-
-- [ ] **Docker** Engine and Compose 2.24+ on the host, the deploying user in the `docker` group
-  (`upgrade.sh` uses `sg docker` when the login session predates it).
-- [ ] **Secrets** in `~/.config/waypoint/` (directory mode 700, files mode 600), passed at runtime
-  only (`env_file`, or to Wrangler): never in a repository, an image or its layers.
-
-  | File | Used by | Contents |
-  |---|---|---|
-  | `writer.env` (or `<env>.env`) | the writer container | `WAYPOINT_*` (including the secret `WAYPOINT_SHARE_TOKEN_KEY`), `TURSO_*`, `R2_*` ([configuration.md](configuration.md#writer)) |
-  | `ts.env` | the Tailscale sidecar | `TS_AUTHKEY` |
-  | `cloudflare.env` | reader deploys | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
-  | `reader-<env>.env` | reader deploys | the seven reader secrets above |
-  | `instance.env` | `upgrade.sh` | no secrets: paths, data directory, Tailscale settings, reader targets ([instance.env.example](../deploy/instance.env.example)) |
-
-- [ ] **Instance file** `~/.config/waypoint/instance.env`, copied from
-  [instance.env.example](../deploy/instance.env.example) or written with
-  [make-instance-env.sh](../deploy/make-instance-env.sh), for example:
-
-  ```bash
-  bash deploy/make-instance-env.sh --output ~/.config/waypoint/instance.env \
-    --data-dir /home/<you>/.local/share/waypoint/prod --writer-env prod.env \
-    --tailscale --ts-env ts.env --ts-hostname waypoint --ts-tags tag:waypoint \
-    --health-url https://waypoint.<tailnet>.ts.net/healthz --cloudflare-env cloudflare.env \
-    --reader dev,waypoint-reader-dev,share-dev.example.com,reader-dev.env,waypoint_access_dev,1001 \
-    --reader prod,waypoint-reader,share.example.com,reader-prod.env,waypoint_access,1002
-  ```
-
-  Check it with `upgrade.sh validate`. `upgrade.sh` keeps its state in
-  `~/.config/waypoint/state/<project>/`.
-- [ ] **Data directory** owned by the writer's uid and gid (1000 by default), mode 700.
-- [ ] **Resource limits** (from the Compose files; `COMPOSE_OVERRIDE` changes them): writer 1 GB /
-  1.5 CPU / 512 pids; sidecar 256 MB / 0.5 CPU; Docker logs rotate at 10 MB × 3.
-- [ ] Optionally, **automatic deploys on release:** a private ops repository with the workflow
-  [deploy/ops/deploy.yml.example](../deploy/ops/deploy.yml.example) and a self-hosted runner on the
-  host, registered to that repository only, with the label `waypoint-deploy`, running as the user
-  that runs `upgrade.sh` (for example as a systemd user unit with linger enabled)
-  ([self-hosting.md](self-hosting.md#optional-automatic-deploys-on-release)). Verifying releases
-  needs the GitHub CLI 2.102.0 or later on the host for manual `upgrade.sh <version>` runs (the ops
-  workflow installs its own).
-
 ## Repository (a fork that publishes its own releases)
 
 - [ ] **Turborepo remote cache** (optional, D52): repository variable `TURBO_TEAM`, secrets
@@ -134,9 +93,6 @@ Another S3-compatible store works the same way through `WAYPOINT_S3_ENDPOINT` an
 - [ ] **Release settings** ([releasing.md](releasing.md#settings-and-secrets)): Actions may create
   pull requests, branch protection on `main` requiring `ci-ok` only, both `waypoint-writer` and
   `waypoint-reader-deploy` packages public.
-- [ ] **Deploy dispatch** (optional, D56): a GitHub App with Actions: write on the ops repository
-  only, its key in the `release` environment, and the `DEPLOY_APP_CLIENT_ID` and
-  `DEPLOY_DISPATCH_REPO` variables ([provisioning.md](provisioning.md#part-4-release-deploy-dispatch)).
 
 ## Free-tier headroom (as of 2026-10-07)
 

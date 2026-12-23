@@ -1,7 +1,6 @@
 // Fails if a workflow of this repository could run on a self-hosted runner (D58). This repository
 // is public and takes pull requests from forks, and a self-hosted runner attached to it would run
-// whatever a workflow change asks for on the host; instances deploy from their own private ops
-// repository instead (deploy/ops/deploy.yml.example, which isn't scanned).
+// whatever a workflow change asks for on the host.
 //
 //   node scripts/check-hosted-runners.ts          .github/workflows/ of this repository (CI's lint job)
 //   node scripts/check-hosted-runners.ts DIR...   the workflow files (*.yml, *.yaml) in these directories

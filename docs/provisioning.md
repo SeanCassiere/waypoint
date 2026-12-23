@@ -4,16 +4,16 @@ Step-by-step instructions for obtaining every external resource and credential W
 
 - **Local writer**: the write side on your private network, with cloud sync ([Part 1](#part-1-local-writer)); [self-hosting](self-hosting.md) tiers 1 and 2.
 - **Cloud reader**: the public read-only Cloudflare Worker ([Part 2](#part-2-cloud-reader)); tier 3.
-- Optionally, for a repository that publishes its own releases: the CI remote cache ([Part 3](#part-3-ci-remote-cache)) and the release deploy dispatch ([Part 4](#part-4-release-deploy-dispatch)).
+- Optionally, for a repository that publishes its own releases: the CI remote cache ([Part 3](#part-3-ci-remote-cache)).
 
 [infrastructure.md](infrastructure.md) is the checklist of *what* a deployment has. This page explains *how to create it*: for a new instance or environment, a rebuild, or rotating credentials. Every step can be done by a person, or handed to an agent with computer use, which reports back the values listed under **Record**. Names such as `waypoint-<env>` are conventions; use your own. Keep a note of what you created (names, scopes, expiries) with your operator notes, outside the repository.
 
-For [Compose](self-hosting.md), record the named values directly in your private `.env` or secret stack variables. The separate file names below apply to the optional script. Use [one set of reader settings](compose.md#deploy-a-cloudflare-reader) per target.
+For [Compose](self-hosting.md), record the named values directly in your private `.env` or secret stack variables. The separate files below are optional examples for organizing and testing credentials. Use [one set of reader settings](compose.md#deploy-a-cloudflare-reader) per target.
 
 ## Ground rules
 
 - **Two environments, never shared:** `dev` and `prod` each get their own database, bucket, and tokens. The environment guard depends on this.
-- **Secrets never go into Git, images, or GitHub.** Use protected stack settings or, for the script, files in `~/.config/waypoint/` (directory mode 700, files mode 600), and the reader's are stored as Cloudflare Worker secrets. Deploys read them from those places. The exceptions are CI's Turborepo remote cache ([Part 3](#part-3-ci-remote-cache)), whose credentials reach nothing of Waypoint's, and the deploy dispatch App's key ([Part 4](#part-4-release-deploy-dispatch)), which can only start a deploy of an attested release.
+- **Protect instance secrets.** Store them in private stack settings or a mode-600 file outside Git. The deployer uploads reader credentials as Worker secrets. Keep CI cache credentials separate ([Part 3](#part-3-ci-remote-cache)).
 - **Least privilege:** writers get read/write access; the reader gets read-only credentials only.
 - **Verify every credential** using the commands below before relying on it. Each check includes a negative test, showing that the credential *can't* do what it shouldn't.
 - Cloudflare shows R2 secret keys **only once**. Record them immediately.
@@ -22,13 +22,12 @@ For [Compose](self-hosting.md), record the named values directly in your private
 
 | File | Used by | Contents |
 |---|---|---|
-| `~/.config/waypoint/prod.env` (any name; `instance.env`'s `WRITER_ENV_FILE`) | prod writer container | `WAYPOINT_*` config (including the secret `WAYPOINT_SHARE_TOKEN_KEY`), `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` |
+| `~/.config/waypoint/prod.env` | prod writer container | `WAYPOINT_*` config (including the secret `WAYPOINT_SHARE_TOKEN_KEY`), `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` |
 | `~/.config/waypoint/dev.env` | a local dev writer (optional) | same keys, dev values |
 | `~/.config/waypoint/ts.env` | Tailscale sidecar | `TS_AUTHKEY` only |
 | `~/.config/waypoint/reader-prod.env` | reader deploy (prod) | `TURSO_DATABASE_URL`, `TURSO_READONLY_TOKEN`, `R2_ACCOUNT_ID`, `R2_READER_ACCESS_KEY_ID`, `R2_READER_SECRET_ACCESS_KEY`, `R2_BUCKET`, `RAW_CAP_KEY`; optionally `WAYPOINT_S3_ENDPOINT` (instead of `R2_ACCOUNT_ID`) and `WAYPOINT_S3_REGION` |
 | `~/.config/waypoint/reader-dev.env` | reader deploy (dev) | same keys, dev values |
 | `~/.config/waypoint/cloudflare.env` | reader deploy | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
-| `~/.config/waypoint/instance.env` | `deploy/upgrade.sh` | No secrets: the paths above, the data directory, the Tailscale settings and the reader targets ([deploy/instance.env.example](../deploy/instance.env.example)) |
 
 Create them with `install -d -m 700 ~/.config/waypoint` and `install -m 600 /dev/null <file>`, then fill them in with an editor. Never echo secrets into shell history.
 
@@ -81,13 +80,9 @@ Prerequisite: the Turso CLI (`brew install tursodatabase/tap/turso`), logged in 
 
 ### 1.4 Writer host
 
-For Compose, follow [the installation guide](self-hosting.md) and generate the share token key below if needed. The following host checklist is for `upgrade.sh`.
+Follow [the installation guide](self-hosting.md) and generate the share token key below if needed.
 
-- **Docker:** `curl -fsSL https://get.docker.com | sudo sh && sudo usermod -aG docker <user>`. No re-login is needed; `deploy/upgrade.sh` uses `sg docker`.
-- **Data directory:** `install -d -m 700 ~/.local/share/waypoint/prod`, owned by uid/gid 1000 (the writer's user; `WRITER_UID` and `WRITER_GID` in `instance.env` change it).
-- **Instance file:** `~/.config/waypoint/instance.env`, copied from [instance.env.example](../deploy/instance.env.example) or written with `deploy/make-instance-env.sh` ([infrastructure.md](infrastructure.md#deployment) has an example). Check it with `upgrade.sh validate`.
 - **Writer config** in `prod.env`: `WAYPOINT_ENV=prod`, `WAYPOINT_BASE_URL=https://waypoint.<tailnet>.ts.net` (the URL agents and browsers use), and with a public reader `WAYPOINT_PUBLIC_BASE_URL=https://share.example.com`. A dev writer uses its own dev reader's domain in `dev.env`. Every key: [configuration.md](configuration.md#writer).
-- **Automatic deploys** (optional): a self-hosted GitHub Actions runner on this host, registered only to your private ops repository, with the label `waypoint-deploy`, running as this user (for example as a systemd **user** unit with linger enabled, so it survives logouts): [self-hosting.md](self-hosting.md#optional-automatic-deploys-on-release).
 - **Share token key:** sharing also needs `WAYPOINT_SHARE_TOKEN_KEY`, 32 random bytes in base64url (43 characters), from which the writer derives every link's token (D50). Generate it with `openssl rand -base64 32 | tr "+/" "-_" | tr -d "="` and record it in `prod.env`; generate a **separate** one for `dev.env`. Without it, the writer warns once at startup, can't create links or show their URLs, and can still list, extend and revoke existing links. Rotating it doesn't break existing links, but their URLs can no longer be copied from the writer; see [trust-model.md](trust-model.md#share-links).
 
 ---
@@ -114,7 +109,7 @@ R2 → Manage API tokens → **Create Account API token**:
 - **Apply to specific buckets only** → `waypoint-<env>`
 - TTL Forever, no IP filtering
 
-**Record** `R2_READER_ACCESS_KEY_ID` and `R2_READER_SECRET_ACCESS_KEY` into `reader-<env>.env`, plus `R2_ACCOUNT_ID` and `R2_BUCKET`. (Another S3-compatible store uses the `WAYPOINT_S3_ENDPOINT` and `WAYPOINT_S3_REGION` settings instead of `R2_ACCOUNT_ID`, for writer and reader alike; see [configuration.md](configuration.md). `upgrade.sh` uploads whichever of these keys the file sets.) Generate `RAW_CAP_KEY` as 32 random bytes with `openssl rand -base64 32 | tr "+/" "-_" | tr -d "="` and record it in the same file.
+**Record** `R2_READER_ACCESS_KEY_ID` and `R2_READER_SECRET_ACCESS_KEY` into `reader-<env>.env`, plus `R2_ACCOUNT_ID` and `R2_BUCKET`. (Another S3-compatible store uses the `WAYPOINT_S3_ENDPOINT` and `WAYPOINT_S3_REGION` settings instead of `R2_ACCOUNT_ID`, for writer and reader alike; see [configuration.md](configuration.md).) Generate `RAW_CAP_KEY` as 32 random bytes with `openssl rand -base64 32 | tr "+/" "-_" | tr -d "="` and record it in the same file.
 
 **Verify:**
 - `list-objects-v2 --max-keys 1` on its own bucket → **200**
@@ -155,14 +150,12 @@ My Profile → API Tokens → Create Token → **Custom token**, named `waypoint
 
 ### 2.5 DNS and the zone
 
-- Hostnames: one per reader target, for example `share.example.com` (prod) and `share-dev.example.com` (dev), set as `READER_DOMAIN` in Compose or `READER_<target>_DOMAIN` in `instance.env`. **Don't create DNS records by hand.** Attaching a Worker custom domain creates the record and the certificate. Before the first deploy, check that neither hostname nor a wildcard covering it already has a record.
+- Hostnames: one per reader target, for example `share.example.com` (prod) and `share-dev.example.com` (dev), set as `READER_DOMAIN` in Compose. **Don't create DNS records by hand.** Attaching a Worker custom domain creates the record and the certificate. Before the first deploy, check that neither hostname nor a wildcard covering it already has a record.
 - Zone rules that matter: redirect rules, Bot Fight Mode and WAF custom rules must not match the reader's hostnames, or they break share links and the deploy's smoke test (which needs `/healthz`, `/healthz/deep`, `/` and `/robots.txt` to reach the Worker). Recheck them when the zone configuration changes.
 
 ### 2.6 Where the reader's secrets go
 
-The deployment container uploads secrets with the Worker. With the script, the values in `reader-<env>.env` are uploaded with `wrangler secret bulk` by `deploy/upgrade.sh`, running on the instance's host with `cloudflare.env`. The temporary JSON file is mode 600 and removed right after the upload. Values never appear in a Wrangler config, the repo, or CI logs.
-
-Reader deploys turn each Worker's `workers.dev` route and Worker Previews off (D55), unless you set `READER_WORKERS_DEV=true` or a script target sets `READER_<target>_WORKERS_DEV=true`, so a reader is reachable only on its custom domain.
+The deployment container uploads secrets with the Worker. Worker Previews stay off. The custom domain is the only public route unless you set `READER_WORKERS_DEV=true`.
 
 ---
 
@@ -174,27 +167,13 @@ CI's Turborepo tasks share a remote cache on Vercel, with signed artifacts (D52;
 2. **Access token.** Vercel → Account Settings → Tokens → Create, scoped to that team, with an expiry you'll track. Store it as the **repository secret** `TURBO_TOKEN`: `gh secret set TURBO_TOKEN` (paste at the prompt, so it doesn't land in shell history).
 3. **Signing key.** At least 32 random bytes, for example `openssl rand -base64 48 | gh secret set TURBO_REMOTE_CACHE_SIGNATURE_KEY`. `remoteCache.signature: true` in `turbo.json` makes turbo sign every upload with it (HMAC-SHA256) and ignore any download without a valid signature.
 
-- **Record:** nothing locally. The three values live only in GitHub (Settings → Secrets and variables → Actions). Never put them in `~/.config/waypoint/`, Dockerfiles or the deploy runner's environment: deploys never use the remote cache.
+- **Record:** nothing locally. The three values live only in GitHub (Settings → Secrets and variables → Actions). Never put them in `~/.config/waypoint/`, Dockerfiles or container environments: deploys never use the remote cache.
 - **Verify:** on a PR, a CI job's turbo summary prints `Remote caching enabled`, and a rerun of the job shows `cache hit` for its tasks. A fork PR (or `TURBO_TOKEN=` locally) prints `Remote caching disabled` and still passes.
 - **Rotate:** create the new token or key, `gh secret set` it, then delete the old token in Vercel. A new signing key makes every existing artifact fail verification, so the next CI run is a full cache miss that repopulates the cache.
-
-## Part 4: Release deploy dispatch
-
-Optional, for an instance that deploys every release automatically through a private ops repository (D56; [releasing.md](releasing.md#deploy-dispatch)). The release workflow starts the ops repository's deploy workflow with a GitHub App token.
-
-1. **GitHub App.** GitHub → Settings → Developer settings → GitHub Apps → New: no webhook, one repository permission, **Actions: Read and write**, installable only on your account. Install it on the ops repository only.
-2. **Private key.** Generate one in the App's settings and store it as the secret `DEPLOY_APP_PRIVATE_KEY` of a `release` **environment** whose deployment branches are limited to `main`: `gh secret set DEPLOY_APP_PRIVATE_KEY --env release < key.pem`, then delete `key.pem`.
-3. **Variables.** `gh variable set DEPLOY_APP_CLIENT_ID --body <client ID>` and `gh variable set DEPLOY_DISPATCH_REPO --body <owner>/<ops repo>` (and `DEPLOY_DISPATCH_WORKFLOW` if its file isn't `deploy.yml`).
-
-- **Record:** the App's name and client ID in your infrastructure notes; the key lives only in the environment.
-- **Verify:** the `dispatch` job of the next release run succeeds and the ops repository shows a Deploy run started by the App.
-- **Rotate:** [releasing.md](releasing.md#rotating-the-app-key).
-
----
 
 ## Rotating a credential
 
 1. Create the new credential using the steps above, and verify it, including the negative checks.
 2. Replace the stack variable or the value in the corresponding private file.
-3. Redeploy the affected component: update the stack settings and run `docker compose up -d --wait`. For script deployments run `upgrade.sh` again at the deployed version ([deploy/README.md](../deploy/README.md)). A changed writer env file changes the writer's Compose config, and a changed secrets file the reader's secrets, so either redeploys; `--force` redeploys anyway. Confirm health.
+3. Update the stack settings, run `docker compose up -d --wait` and confirm health.
 4. Revoke the old credential in Turso (`turso db tokens invalidate` invalidates **all** tokens for that database, so re-issue the others first) or in Cloudflare (delete the old token).

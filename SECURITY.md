@@ -9,7 +9,7 @@ public issue, discussion or pull request for a vulnerability.
 
 Include what you can of:
 
-- the component (writer, viewer, public reader, MCP launcher or server, `upgrade.sh`, the release
+- the component (writer, viewer, public reader, MCP launcher or server, reader deployer, the release
   pipeline) and the version (`/healthz` reports it, or the release tag);
 - how the instance was set up, if it matters (local-only, Tailscale, cloud sync, public reader);
 - steps to reproduce, and what an attacker gains: which zone of the
@@ -21,8 +21,7 @@ release is out, crediting you unless you'd rather not be.
 
 ## Supported versions
 
-Only the **latest 0.x release** gets security fixes. Upgrading is `upgrade.sh latest`
-([docs/self-hosting.md](docs/self-hosting.md#upgrading-and-rolling-back)).
+Only the **latest 0.x release** gets security fixes. [Upgrade with Compose](docs/compose.md#upgrade-or-roll-back).
 
 ## Scope
 
@@ -40,7 +39,7 @@ doesn't. In short:
 - cross-site attacks on a writer from a website a writer user visits (CSRF, framing,
   costly GETs);
 - the MCP launcher running code that didn't come from the configured writer;
-- `upgrade.sh` or the release pipeline: deploying an artifact that wasn't built and attested by
+- the reader deployer or the release pipeline: deploying an artifact that wasn't built and attested by
   the release workflow on `main`, or exposing an instance's secrets (in logs, files or process
   arguments);
 - the writer's handling of uploads (path traversal, limits) and of its data directory.

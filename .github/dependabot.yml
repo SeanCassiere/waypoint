@@ -91,10 +91,10 @@ updates:
       docker:
         patterns: ["*"]
 
-  # The Tailscale sidecar images in deploy and docker (pinned by tag and digest). The
+  # The Tailscale sidecar images in docker (pinned by tag and digest). The
   # writer image version comes from the operator.
   - package-ecosystem: docker-compose
-    directories: ["/deploy", "/docker"]
+    directories: ["/docker"]
     schedule:
       interval: weekly
       day: monday

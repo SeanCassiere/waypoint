@@ -90,8 +90,7 @@ and Codex, and the commands that install the agent skill
 Then ask your agent to publish its plan to Waypoint. The launcher fetches the current MCP server
 from the writer on every start, so upgrading the writer upgrades every agent's next session.
 
-[Maintain your stack](docs/compose.md) with Compose or an image updater. The optional
-[deploy script](deploy/README.md) adds release verification and health-gated rollback.
+[Maintain your stack](docs/compose.md) with Compose or an image updater.
 
 ## Documentation
 
@@ -99,7 +98,6 @@ from the writer on every start, so upgrading the writer upgrades every agent's n
 |---|---|
 | [Self-hosting](docs/self-hosting.md) | Run your own instance: local-only, Tailscale, cloud sync, public reader; upgrading and rolling back |
 | [Docker operations](docs/compose.md) | Check images, update, roll back, back up and recover |
-| [Operating an instance](deploy/README.md) | The `upgrade.sh` runbook: what a deploy does, state, rollback, logs, re-rendering |
 | [Configuration](docs/configuration.md) | Every writer, MCP and reader setting, with defaults |
 | [Provisioning](docs/provisioning.md) | Step by step: every account, token, bucket and DNS item for cloud sync and the public reader |
 | [Infrastructure](docs/infrastructure.md) | The checklist of what a full deployment has |
@@ -111,7 +109,7 @@ from the writer on every start, so upgrading the writer upgrades every agent's n
 | [Write path & sync](docs/write-path-and-sync.md) | Ingest, local queue, bucket upload, Turso Sync, retries, restore |
 | [API & MCP](docs/api-and-mcp.md) | HTTP API and MCP tools for agents |
 | [Public reader](docs/public-reader.md) | The Workers reader, share links, safeguards |
-| [Releasing](docs/releasing.md) | How releases are cut and published, settings and secrets, forks, deploy dispatch |
+| [Releasing](docs/releasing.md) | How releases are cut and published, settings and secrets, forks |
 | [Roadmap](docs/roadmap.md) | What's done and what's next |
 | [Turso Sync notes](docs/turso-sync-notes.md) | Findings on Turso Sync, the Turso clients and R2 |
 | [Decisions](docs/decisions.md) | Decision log with rationale |
@@ -128,9 +126,8 @@ from the writer on every start, so upgrading the writer upgrades every agent's n
 | `apps/reader` | The public read-only reader (Cloudflare Worker) and its Wrangler config template |
 | `docker/` | Standalone Compose files for loopback and Tailscale |
 | `apps/reader-deploy` | Docker service that publishes the public reader |
-| `deploy/` | `upgrade.sh` (install, upgrade, rollback), `instance.env.example`, the Compose files (writer, Tailscale overlay), the ops deploy workflow template, the operator runbook |
 | `skills/waypoint` | The agent skill: when and how agents should use Waypoint (also served at `/mcp/skill/SKILL.md`) |
-| `scripts/` | Dev helpers (`fetch-tursodb.sh`, `demo-writer.ts`, `demo-reader.ts` (the public reader over a demo writer's data), `snapshot-pages.ts` (byte-for-byte HTML snapshot of the writer's pages over a seeded demo data directory, to prove a refactor changes no markup), `live-smoke.ts`); CI checks (`check-core-imports.mjs`, `check-owner-strings.sh`, `check-hosted-runners.ts`, `install-test.sh`, `deploy-dry-run.sh`); third-party notices (`third-party-notices.ts`: `pnpm notices`, `pnpm notices:check`; `inlined-packages.json`, the packages each bundle inlines, checked by the MCP build and `tests/inlined-packages.test.ts`; `license-texts/`); release tooling (`build-release-bundle.sh`, `release-dispatch-target.sh`, `release-pr-approve.sh`, `release-publish-check.sh`, `release-dry-run.sh`) |
+| `scripts/` | Dev helpers (`fetch-tursodb.sh`, `demo-writer.ts`, `demo-reader.ts` (the public reader over a demo writer's data), `snapshot-pages.ts` (byte-for-byte HTML snapshot of the writer's pages over a seeded demo data directory, to prove a refactor changes no markup), `live-smoke.ts`); CI checks (`check-core-imports.mjs`, `check-owner-strings.sh`, `check-hosted-runners.ts`, `compose-test.sh`, `writer-image-test.sh`, `reader-image-test.sh`); third-party notices (`third-party-notices.ts`: `pnpm notices`, `pnpm notices:check`; `inlined-packages.json`, the packages each bundle inlines, checked by the MCP build and `tests/inlined-packages.test.ts`; `license-texts/`); release tooling (`release-pr-approve.sh`, `release-publish-check.sh`, `release-dry-run.sh`) |
 | `tests/` | `@waypoint/integration-tests`: cross-package tests, checks of built artifacts, and the real-Chromium browser checks. Each package's own tests are in its `tests/`. Browser checks are scenario files under `tests/browser/`. |
 
 ## Contributing

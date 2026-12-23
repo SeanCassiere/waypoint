@@ -4,21 +4,20 @@ Read this before changing Waypoint's code or docs. It's written for coding agent
 
 ## Where things are
 
-| Path                       | What                                                                                                                                                   |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `packages/core`            | Runtime-agnostic domain logic (IDs, paths, manifests, URLs, API types, route handlers). Web APIs only                                                  |
-| `packages/render`          | The markdown renderer (renditions); `RENDERER_VERSION` lives here                                                                                      |
-| `packages/ui`              | UI shared by the writer viewer and the reader: tokens, escaping, the public shell. Web APIs only                                                       |
-| `packages/mcp`             | The stdio MCP server bundle and the launcher tarball (`src/launcher.ts`, which must stay backward-compatible)                                          |
-| `apps/writer`              | The writer (Node): API, viewer, queue, committer, sync, restore, rerender; `Dockerfile`; `src/config.ts` reads every setting                           |
-| `apps/reader`              | The public reader (Cloudflare Worker); `wrangler.jsonc` is a generic template that each deploy renders per instance                                    |
-| `docker/`                  | Standalone Compose files for loopback and Tailscale                                                                                                    |
-| `apps/reader-deploy`       | Docker service that publishes and checks a reader Worker                                                                                               |
-| `deploy/`                  | `upgrade.sh` and its library, `instance.env.example`, the Compose files, the ops workflow template, the runbook ([deploy/README.md](deploy/README.md)) |
-| `skills/waypoint/SKILL.md` | Agent-facing usage guidance, also served by every writer at `/mcp/skill/SKILL.md`                                                                      |
-| `scripts/`                 | Dev helpers, CI checks and release tooling                                                                                                             |
-| `tests/`                   | Cross-package tests, checks of built artifacts, real-Chromium browser checks                                                                           |
-| `docs/`                    | The specs. Start with the [glossary](docs/glossary.md); [decisions.md](docs/decisions.md) records why things are the way they are                      |
+| Path                       | What                                                                                                                              |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/core`            | Runtime-agnostic domain logic (IDs, paths, manifests, URLs, API types, route handlers). Web APIs only                             |
+| `packages/render`          | The markdown renderer (renditions); `RENDERER_VERSION` lives here                                                                 |
+| `packages/ui`              | UI shared by the writer viewer and the reader: tokens, escaping, the public shell. Web APIs only                                  |
+| `packages/mcp`             | The stdio MCP server bundle and the launcher tarball (`src/launcher.ts`, which must stay backward-compatible)                     |
+| `apps/writer`              | The writer (Node): API, viewer, queue, committer, sync, restore, rerender; `Dockerfile`; `src/config.ts` reads every setting      |
+| `apps/reader`              | The public reader (Cloudflare Worker); `wrangler.jsonc` is a generic template that each deploy renders per instance               |
+| `docker/`                  | Standalone Compose files for loopback and Tailscale                                                                               |
+| `apps/reader-deploy`       | Docker service that publishes and checks a reader Worker                                                                          |
+| `skills/waypoint/SKILL.md` | Agent-facing usage guidance, also served by every writer at `/mcp/skill/SKILL.md`                                                 |
+| `scripts/`                 | Dev helpers, CI checks and release tooling                                                                                        |
+| `tests/`                   | Cross-package tests, checks of built artifacts, real-Chromium browser checks                                                      |
+| `docs/`                    | The specs. Start with the [glossary](docs/glossary.md); [decisions.md](docs/decisions.md) records why things are the way they are |
 
 ## Trust model
 
@@ -30,28 +29,26 @@ Before changing anything that affects access, credentials, share links, content 
    - `lint` (format check, lint (a warning fails it too), core import guard, shellcheck of every script, `scripts/check-owner-strings.sh`: no tracked file may name a particular instance's hosts, domains, machines or accounts, `scripts/check-hosted-runners.ts`: every workflow job runs on a GitHub-hosted runner, and `pnpm notices:check`: `THIRD_PARTY_NOTICES.md` matches the installed packages)
    - `typecheck`
    - `test`
-   - `build-reader` (the reader build, then `upgrade.sh --dry-run` with two reader targets: [scripts/deploy-dry-run.sh](scripts/deploy-dry-run.sh))
-   - `build-writer-image`
-   - `install-test` (the real `upgrade.sh`: install, upgrade, rollback hop to the merge base and back, broken-image and interrupt rollback, convergence after a killed run, rerender (its count, its lock, its refusal of changed settings), a writer env file edit that redeploys the writer, watching a writer that re-renders by itself (no lock, no restart, its post-start delay ended), a writer env file without `WAYPOINT_RERENDER` getting a writer that re-renders by itself (the default), a reader deploy killed midway, idempotence behind a sidecar: [scripts/install-test.sh](scripts/install-test.sh))
+   - `build-reader` (standalone reader build)
+   - `build-writer-image` (both Docker images, offline Wrangler checks and [Compose tests](scripts/compose-test.sh) across writer versions)
    - `mcp-smoke`
    - `browser-viewer` (four parallel shards) and `browser-reader`
-   - `release-dry-run` (actionlint, the release-please config, oxfmt leaving release-please's `CHANGELOG.md` alone, the dispatch target check, publish mode's checks, the release bundle, and `upgrade.sh`'s release mode against a fake release with stand-in attestations: [scripts/release-dry-run.sh](scripts/release-dry-run.sh))
+   - [release-dry-run](scripts/release-dry-run.sh) (workflows, release-please configuration, release PR approvals, manual publishing and owner isolation)
 
    `ci-ok` passes only if every one of them succeeds. CI also runs on release-please's release PR: GitHub holds those `pull_request` runs for approval (GITHUB_TOKEN opened the PR), and the release workflow approves them; if GitHub refuses, approve them on the PR before merging it ([docs/releasing.md](docs/releasing.md#cutting-a-release), D59). Dependabot ([.github/dependabot.yml](.github/dependabot.yml)) opens grouped weekly update PRs that go through the same CI.
 
 2. Merge to `main`. CI runs again on `main`, and release-please updates its release PR. **A merge deploys nothing**: no instance runs code from `main` until it's released.
-3. Merging the release PR publishes a release ([docs/releasing.md](docs/releasing.md), D56): attested multi-arch writer and reader-deploy images on GHCR and the attested deploy bundle `waypoint-deploy-X.Y.Z.tgz`, and dispatches the deploy workflow of an ops repository if one is configured. The optional ops workflow verifies releases before deploying (D58). If publishing fails to start, follow [release recovery](docs/releasing.md#if-the-release-doesnt-start) (D61).
-4. Instances pull published images with Compose or an updater ([self-hosting](docs/self-hosting.md)). The [script runbook](deploy/README.md) covers `upgrade.sh`, including local builds with `current-checkout`.
+3. Merging the release PR publishes [attested multi-architecture writer and reader deployment images](docs/releasing.md) on GHCR. If publishing fails to start, follow [release recovery](docs/releasing.md#if-the-release-doesnt-start).
+4. Instances pull published images with Compose or an updater ([self-hosting](docs/self-hosting.md)).
 
 No workflow in this repository runs on a self-hosted runner, and CI fails if one does (D58, [docs/trust-model.md](docs/trust-model.md#deploy-pipeline)).
 
 ## Things that need care
 
 - **Schema changes are additive only** (new tables, columns, indexes; never rename or drop). Turso Sync has bugs with destructive DDL, and an older release must run on a database a newer one migrated (the rollback window). See [docs/data-model.md](docs/data-model.md#migrations).
-- **Renderer output changes** (dependencies, CSS, template, language set) require bumping `RENDERER_VERSION`; a golden-hash test enforces it. If a change shouldn't affect output and the hash moved, find the cause rather than bumping it. After a release that bumps it, instances re-render automatically: the running writer re-renders stale renditions in the background (`WAYPOINT_RERENDER=auto`, the default), and `upgrade.sh rerender` only waits for it ([deploy/README.md](deploy/README.md#re-rendering-markdown-after-a-renderer-upgrade)).
-- **The writer is the only path to the cloud.** A deploy that leaves the writer unhealthy is rolled back. Queued writes survive restarts in `queue.db`.
-- **The deploy hand-off between releases is a fixed contract** (an old `upgrade.sh` starts every newer one): [deploy/README.md](deploy/README.md#deploying). New releases may add options and `instance.env` keys, never change or remove them.
-- **Third-party code a bundle inlines keeps its license text.** [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) is generated by `scripts/third-party-notices.ts` (`pnpm notices`) from the installed packages, and ships with every artifact (the writer image, the release bundle, the MCP launcher package, the head of the MCP server bundle). The packages each bundle inlines are listed in `scripts/inlined-packages.json`. When the reader or the MCP bundles start inlining another npm package, add it there and run `pnpm notices`: the MCP server build fails on an unlisted package (tsdown's `deps.onlyBundle`), `tests/inlined-packages.test.ts` fails when the reader bundle's source map doesn't match its list, and CI (`pnpm notices:check`) fails when the notices are stale or a package's license text changes. It also walks the writer's production dependency tree (what the writer image installs) and fails on a package that ships no license file: add its license text from its source repository to `scripts/license-texts/` and the package to `missingLicenseFiles` in the script.
+- **Renderer output changes** (dependencies, CSS, template, language set) require bumping `RENDERER_VERSION`; a golden-hash test enforces it. If a change shouldn't affect output and the hash moved, find the cause rather than bumping it. After a release that bumps it, instances re-render automatically: the running writer re-renders stale renditions in the background (`WAYPOINT_RERENDER=auto`, the default).
+- **The writer is the only path to the cloud.** Operators must roll back an unhealthy writer. Queued writes survive restarts in `queue.db`.
+- **Third-party code a bundle inlines keeps its license text.** [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) is generated by `scripts/third-party-notices.ts` (`pnpm notices`) from the installed packages, and ships with every artifact (both Docker images, the MCP launcher package, the head of the MCP server bundle). The packages each bundle inlines are listed in `scripts/inlined-packages.json`. When the reader or the MCP bundles start inlining another npm package, add it there and run `pnpm notices`: the MCP server build fails on an unlisted package (tsdown's `deps.onlyBundle`), `tests/inlined-packages.test.ts` fails when the reader bundle's source map doesn't match its list, and CI (`pnpm notices:check`) fails when the notices are stale or a package's license text changes. It also walks the writer's production dependency tree (what the writer image installs) and fails on a package that ships no license file: add its license text from its source repository to `scripts/license-texts/` and the package to `missingLicenseFiles` in the script.
 - **No instance-specific values in the repository:** use `example.com`, `example.test`, `<tailnet>` and similar placeholders. `scripts/check-owner-strings.sh` scans every tracked file in CI; its few allowances are the published image (`ghcr.io/seancassiere/...`), the upstream repository slug (`SeanCassiere/waypoint`), the owner's handle in `.github/CODEOWNERS`, `.github/FUNDING.yml` and `CODE_OF_CONDUCT.md`, and release-please's `CHANGELOG.md`.
 
 ## The MCP server and how it updates
@@ -102,14 +99,14 @@ Agent-facing usage guidance lives in the skill [skills/waypoint/SKILL.md](skills
 
 ## Operating an instance
 
-If you're asked to install, upgrade or operate a Waypoint instance (rather than change the code), follow [docs/self-hosting.md](docs/self-hosting.md) and the runbook [deploy/README.md](deploy/README.md), and the instance operator's own notes. In short:
+If you're asked to install, upgrade or operate a Waypoint instance (rather than change the code), follow [docs/self-hosting.md](docs/self-hosting.md) and the runbook [docs/compose.md](docs/compose.md), and the instance operator's own notes. In short:
 
-- Use the operator’s existing deployment method. With [Compose](docs/compose.md), preserve the project, mounts and settings. Check provenance and health and roll back manually if necessary. For script-managed instances use `upgrade.sh` with the instance’s `instance.env`. Never run global Docker cleanups (`docker system prune`, `docker image prune -a`, `docker volume prune`), never restart the Docker daemon or the host's Tailscale daemon, and never `docker compose down --volumes` with the Tailscale overlay (the state volume holds the node's identity).
-- Never print, log, commit, or bake into images the contents of an instance's env files (by default in `~/.config/waypoint/`). `instance.env` holds no secrets, but the files it names do.
+- Use the operator’s existing deployment method. With [Compose](docs/compose.md), preserve the project, mounts and settings. Check provenance and health and roll back manually if necessary. Never run global Docker cleanups (`docker system prune`, `docker image prune -a`, `docker volume prune`), never restart the Docker daemon or the host's Tailscale daemon, and never `docker compose down --volumes` with the Tailscale overlay (the state volume holds the node's identity).
+- Never print, log, commit, or bake into images the contents of an instance's env files (by default in `~/.config/waypoint/`).
 
 ## Provisioning
 
-How to create or rotate every external credential (Turso, R2 or another S3-compatible store, Cloudflare, Tailscale, the CI cache, the deploy dispatch App): [docs/provisioning.md](docs/provisioning.md).
+How to create or rotate every external credential (Turso, R2 or another S3-compatible store, Cloudflare, Tailscale, the CI cache): [docs/provisioning.md](docs/provisioning.md).
 
 ## Secrets
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Renders the Wrangler config for one reader target of instance.env (deploy/upgrade.sh).
+// Renders the Wrangler config for one reader target.
 //
 //   node reader-config.mjs --template <wrangler.jsonc> --main <built worker .js> --name <worker>
 //     --domain <hostname> --dataset <analytics engine dataset> --ratelimit-namespace <id>
@@ -109,7 +109,9 @@ const PATTERNS = {
 export function renderReaderConfig(template, target) {
   for (const key of Object.keys(template))
     if (!TEMPLATE_KEYS.has(key))
-      throw new Error(`template key ${key} isn't handled; update deploy/lib/reader-config.mjs`);
+      throw new Error(
+        `template key ${key} isn't handled; update apps/reader-deploy/reader-config.mjs`,
+      );
   if (typeof template.compatibility_date !== "string")
     throw new Error("template has no compatibility_date");
   const dataset = only(template, "analytics_engine_datasets");

@@ -10,11 +10,11 @@ The PR title becomes the squash-merge commit that release-please reads:
 
 ## How it was tested
 
-<!-- Tests added or changed, and anything checked by hand (browser, a local writer, upgrade.sh). -->
+<!-- Tests added or changed, and anything checked by hand (browser, a local writer, Docker images). -->
 
 ## Checklist
 
-- [ ] Docs in `docs/` (and `AGENTS.md`, `deploy/README.md`) match the new behaviour; a design decision is recorded in `docs/decisions.md`
+- [ ] Docs in `docs/` (and `AGENTS.md`) match the new behaviour; a design decision is recorded in `docs/decisions.md`
 - [ ] Access, credentials, share links or content serving changed: `docs/trust-model.md` is updated (or nothing there changed)
 - [ ] Schema changes are additive only (or there are none)
 - [ ] Renderer output is unchanged, or `RENDERER_VERSION` is bumped

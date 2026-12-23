@@ -1356,8 +1356,7 @@ export function createApp(s: HttpServices): Hono {
     );
   });
   app.get("/api/status", async (c) => c.json(await getStatus(s)));
-  // Ends the background rerender's post-start delay (`upgrade.sh rerender` calls it while the
-  // state is `waiting`). Same-origin only, like every write (the guard above).
+  // Ends the background rerender's post-start delay. Same-origin only, like every write (the guard above).
   app.post("/api/rerender/start", async (c) => {
     if (!s.backfill) throw new WaypointError("conflict", "This writer has no background rerender");
     if (s.backfill.status(0).mode !== "auto")

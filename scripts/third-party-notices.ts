@@ -11,7 +11,7 @@
 // build fails on a package that isn't listed (tsdown's `deps.onlyBundle`, packages/mcp/
 // tsdown.config.ts), and a test compares the reader bundle's source map with its list
 // (tests/inlined-packages.test.ts). The file ships beside LICENSE in the writer image, each
-// release bundle and the MCP launcher package, and heads the MCP server bundle.
+// reader deployment image and the MCP launcher package, and heads the MCP server bundle.
 import { readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,8 +59,7 @@ function listed(from: string): Inlined[] {
 
 const bundles: Bundle[] = [
   {
-    title:
-      "**The public reader Worker** (`apps/reader/dist/index.js`, and `reader/index.js` in each release bundle) inlines:",
+    title: "**The public reader Worker** (`apps/reader/dist/index.js`) inlines:",
     from: "apps/reader",
     packages: listed("apps/reader"),
   },
@@ -402,7 +401,7 @@ async function render(): Promise<string> {
     "",
     "Waypoint is MIT-licensed ([LICENSE](LICENSE)). Some of what it distributes contains third-party code, all under permissive licenses, and one third-party font, under the SIL Open Font License. No copyleft (GPL, LGPL, AGPL) or unlicensed package is shipped. Each package's full license text, as it ships in the package (or from its source repository, for a package that ships none), is under [Licenses](#licenses).",
     "",
-    "This file and [LICENSE](LICENSE) ship in both Docker images (`/app/`), in each release bundle and in the MCP launcher package, and head the MCP server bundle as a comment.",
+    "This file and [LICENSE](LICENSE) ship in both Docker images (`/app/`) and in the MCP launcher package, and head the MCP server bundle as a comment.",
     "",
     "## What ships where",
     "",

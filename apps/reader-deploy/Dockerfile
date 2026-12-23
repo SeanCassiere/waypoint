@@ -16,7 +16,7 @@ FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed
 WORKDIR /app
 COPY --from=build /out/ ./
 COPY --from=build /src/apps/reader/dist/index.js ./
-COPY deploy/lib/reader-config.mjs apps/reader/wrangler.jsonc LICENSE THIRD_PARTY_NOTICES.md ./
+COPY apps/reader-deploy/reader-config.mjs apps/reader/wrangler.jsonc LICENSE THIRD_PARTY_NOTICES.md ./
 ARG WAYPOINT_BUILD_SHA=""
 ARG WAYPOINT_BUILD_VERSION=""
 LABEL org.opencontainers.image.licenses="MIT" \
