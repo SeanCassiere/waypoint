@@ -51,6 +51,7 @@ let files: FileRow[];
 let rendition: { output_hash: string; output_mime: string; renderer_version: number } | null;
 let blobMissing: boolean;
 let cacheKeys: string[];
+let cachePuts: Response[];
 let points: { indexes: string[]; blobs: string[]; doubles: number[] }[];
 let limiter: ReturnType<typeof vi.fn>;
 let reads: string[];
@@ -137,8 +138,9 @@ function fixture(body?: ReadableStream<Uint8Array>) {
       cacheKeys.push(request.url);
       return Promise.resolve(undefined);
     },
-    put(request: Request): Promise<void> {
+    put(request: Request, response: Response): Promise<void> {
       cacheKeys.push(request.url);
+      cachePuts.push(response);
       return Promise.resolve();
     },
   };
@@ -195,6 +197,7 @@ beforeEach(() => {
   rendition = { output_hash: renditionHash, output_mime: "text/html", renderer_version: 2 };
   blobMissing = false;
   cacheKeys = [];
+  cachePuts = [];
   points = [];
   limiter = vi.fn<(input: { key: string }) => Promise<{ success: boolean }>>(() =>
     Promise.resolve({ success: true }),
@@ -541,6 +544,26 @@ describe("public reader", () => {
     expect(unchanged.headers.get("cache-control")).toBe("private, no-cache");
     blobMissing = true;
     expect(await (await app.request(path, {}, bindings)).text()).toBe("source");
+  });
+  it("caches the whole blob when the request is HEAD", async () => {
+    // Hono cancels the body it drops from a HEAD response. The cache's copy is the other half of
+    // a tee, and is kept as immutable, so it must still get every chunk.
+    rendition = null;
+    const chunks = ["one,", "two,", "three"];
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const chunk = chunks.shift();
+        if (chunk === undefined) controller.close();
+        else controller.enqueue(new TextEncoder().encode(chunk));
+      },
+    });
+    const { app, bindings } = fixture(body);
+    const url = await rawUrl(firstPub, "other.txt");
+    const head = await app.request(url, { method: "HEAD" }, bindings);
+    expect(head.status).toBe(200);
+    expect(head.body).toBeNull();
+    expect(cachePuts).toHaveLength(1);
+    expect(await cachePuts[0]?.text()).toBe("one,two,three");
   });
   it("returns a large body as a stream before the source closes", async () => {
     rendition = null;
