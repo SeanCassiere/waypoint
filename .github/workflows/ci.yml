@@ -109,6 +109,11 @@ jobs:
           docker run --rm -i --entrypoint sh waypoint-writer:ci -c \
             'cmp /app/LICENSE - && test -s /app/THIRD_PARTY_NOTICES.md' < LICENSE
           bash scripts/writer-image-test.sh waypoint-writer:ci
+      - name: Build and start reader deployer
+        run: |
+          docker build -f apps/reader-deploy/Dockerfile --build-arg "WAYPOINT_BUILD_SHA=$GITHUB_SHA" -t waypoint-reader-deploy:ci .
+          bash scripts/reader-image-test.sh waypoint-reader-deploy:ci
+          docker run --rm --network none --entrypoint node waypoint-reader-deploy:ci --test deploy.test.ts
   # The adopter install path, for real: deploy/upgrade.sh installs the writer from the merge base's
   # image, upgrades to this commit (current-checkout), rolls back and forward again against the
   # same data directory, rolls back a broken image and an interrupted deploy, keeps the last

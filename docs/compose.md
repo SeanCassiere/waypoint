@@ -74,3 +74,52 @@ Do not run a second project against the same data.
 To return to managed deployment, stop automatic updates and run the original
 `upgrade.sh --instance /path/to/instance.env X.Y.Z` with its original state
 directory, bind mount and project name intact.
+
+## Deploy a Cloudflare reader
+
+For either file, enable the `reader` profile with `COMPOSE_PROFILES=reader` in
+the stack variables or `.env`. Run `docker compose up -d`. In Dockhand check
+that the stack preview includes `reader-deploy`. If the agent ignores profiles,
+remove `profiles: [reader]` from that service in the main file. No other file,
+socket, volume or port is needed. Leave the profile disabled to run only the
+original stack. Use the same `WAYPOINT_VERSION` for both images.
+
+Set the writer's `WAYPOINT_PUBLIC_BASE_URL=https://share.example.com` to the
+reader's origin. Keep the writer's share key and write credentials on the
+writer. Supply the following [provisioned values](provisioning.md) as private
+stack variables. For takeover, stop the old deployment automation and reuse
+each target's exact values. This updates the same Worker in place.
+
+| Stack variable | Existing source for target `t` |
+| --- | --- |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Cloudflare deploy env file |
+| `READER_WORKER`, `READER_DOMAIN` | `READER_t_WORKER`, `READER_t_DOMAIN` (hostname only) |
+| `READER_DATASET` | `READER_t_ANALYTICS_DATASET` |
+| `READER_RATELIMIT_NAMESPACE` | `READER_t_RATELIMIT_NAMESPACE` |
+| `READER_WORKERS_DEV` | `READER_t_WORKERS_DEV`, default false |
+| `TURSO_DATABASE_URL`, `TURSO_READONLY_TOKEN`, `R2_BUCKET`, `R2_READER_ACCESS_KEY_ID`, `R2_READER_SECRET_ACCESS_KEY`, `RAW_CAP_KEY` | Same keys in `READER_t_SECRETS_FILE` |
+| `R2_ACCOUNT_ID` or `WAYPOINT_S3_ENDPOINT`, optional `WAYPOINT_S3_REGION` | Same keys in that file |
+
+For production and development use separate stack projects with their own
+settings. For a second reader alone, copy just the `reader-deploy` service
+under `services:` in a separate stack, remove its profile and set that stack's
+variables independently, including its database URL and bucket. Never point
+two deployers at the same Worker. To switch back, stop the service and use
+`upgrade.sh --force` with the original target settings and release argument
+so its saved fingerprint cannot skip the takeover.
+
+The service starts unhealthy until the synced database contains every
+Waypoint migration shipped with this release. It polls after 30 seconds,
+then every minute. A private version message identifies the build, settings
+and previous Worker version. A verified deployment needs no further work.
+Otherwise Wrangler uploads code and secrets together. The deployer checks
+the live version, database and bucket, denial headers, home and robots file
+up to six times, ten seconds apart. On failure it restores the previous
+Worker version and waits six hours before trying that configuration again.
+Rollback covers versioned bindings and code. Review domain and workers.dev
+changes separately because Cloudflare manages triggers outside versions.
+On first install there is no rollback target. The service keeps checking
+while DNS and TLS provision. Other retries back off from 30 seconds to
+15 minutes. Restarting resumes an unfinished deployment from Cloudflare.
+After success the container stays idle until restarted, so automatic image
+updates can replace it and manual changes stay in place.

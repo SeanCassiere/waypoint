@@ -36,6 +36,48 @@ async function count(db: HttpServices["queue"], sql: string): Promise<number> {
   return (await db.get<{ n: number }>(sql))?.n ?? 0;
 }
 
+const probes = new WeakMap<
+  HttpServices,
+  { expires: number; version: string | null; checking: boolean }
+>();
+function readerStatus(
+  s: HttpServices,
+  base: string,
+  writer: string,
+): NonNullable<StatusResponse["reader"]> {
+  const cache = probes.get(s) ?? { expires: 0, version: null, checking: true };
+  if (Date.now() >= cache.expires) {
+    probes.set(s, cache);
+    cache.expires = Date.now() + 60000;
+    void (async () => {
+      try {
+        const response = await fetch(new URL("/healthz", base), {
+          redirect: "error",
+          signal: AbortSignal.timeout(2000),
+        });
+        const value = response.headers.get("x-waypoint-version");
+        await response.body?.cancel();
+        cache.version =
+          response.ok && value && /^\d{1,10}\.\d{1,10}\.\d{1,10}$/.test(value) ? value : null;
+      } catch {
+        cache.version = null;
+      } finally {
+        cache.checking = false;
+      }
+    })();
+  }
+  return {
+    version: cache.version,
+    status: cache.checking
+      ? "checking"
+      : cache.version === null
+        ? "unreachable"
+        : cache.version === writer
+          ? "current"
+          : "different",
+  };
+}
+
 export async function getStatus(s: HttpServices): Promise<ViewerStatus> {
   const rows = await s.queue.all<{
     id: string;
@@ -91,6 +133,7 @@ export async function getStatus(s: HttpServices): Promise<ViewerStatus> {
   return {
     environment: s.environment ?? "dev",
     version: build.version,
+    ...(s.publicBaseUrl ? { reader: readerStatus(s, s.publicBaseUrl, build.version) } : {}),
     sha: build.sha,
     warnings: syncEnabled ? [] : [LOCAL_ONLY_WARNING],
     queue: {

@@ -648,6 +648,16 @@ export async function statusPage(
                   {status.version}
                   {status.sha ? ` (${status.sha.slice(0, 12)})` : ""}
                 </span>
+                {status.reader ? (
+                  <>
+                    , reader{" "}
+                    <span class="mono" data-reader-version>
+                      {status.reader.version ??
+                        (status.reader.status === "checking" ? "checking…" : "unreachable")}
+                    </span>
+                    {status.reader.status === "different" ? " (differs from writer)" : ""}
+                  </>
+                ) : null}
                 {bundle ? (
                   <>
                     , server bundle <span class="mono">{bundle}</span>

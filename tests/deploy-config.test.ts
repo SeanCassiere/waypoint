@@ -93,3 +93,11 @@ describe("reader config generator", () => {
     expect(result.stderr).toContain("kv_namespaces");
   });
 });
+
+it("gates the reader on the complete synced schema exercised by the reader probes", async () => {
+  const { waypointMigrations } = await import("../apps/writer/src/migrations.ts");
+  const required: unknown = JSON.parse(
+    readFileSync(join(root, "apps/reader-deploy/migrations.json"), "utf8"),
+  );
+  expect(required).toEqual(waypointMigrations.map(({ id }) => id));
+});

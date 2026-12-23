@@ -136,3 +136,24 @@ The MCP launcher fetches `/mcp/server.mjs` from the writer and **executes it** (
 ## Related decisions
 
 D1–D6, D20, D21, D23, D24, D26, D36, D37, D38, D40, D41, D49 (reversed), D50, D55, D56, D57, D58, D91. See [decisions.md](decisions.md).
+
+### Standalone reader deployment and version checks
+
+The optional reader deployer is a separate trust boundary. Anyone with access
+to Docker inspection or stack variables can read its Cloudflare deploy token
+and read-only reader credentials. It never receives writer write credentials
+or the share-token key. Wrangler gets the deploy token in its environment,
+and Worker secrets through a temporary mode-600 JSON file on tmpfs. Its output
+is suppressed. The settings digest, including secrets, is in authenticated
+Cloudflare metadata only. Treat access to deployment history as sensitive.
+The image has no socket, inbound listener or persistent state. It queries
+the configured Turso origin over HTTPS and checks the live reader anonymously.
+Do not run competing deployers. Rollback restores a Worker version, including
+its credentials, so revoke compromised credentials at the provider.
+
+Only when the operator sets `WAYPOINT_PUBLIC_BASE_URL`, writer status requests
+can initiate a background GET to that origin's `/healthz`. It sends no share
+links, cookies or credentials, follows no redirects and times out after two
+seconds. The operator controls the destination and must trust it with the
+writer's source IP. Only a bounded numeric release version is displayed.
+The result is cached for a minute and has no effect on writer health.

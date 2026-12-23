@@ -25,6 +25,7 @@
         "$TURBO_ROOT$/deploy/lib/**",
         "$TURBO_ROOT$/deploy/upgrade.sh",
         "$TURBO_ROOT$/scripts/rerender-watch-test.sh",
+        "$TURBO_ROOT$/apps/reader-deploy/migrations.json",
         "$TURBO_ROOT$/apps/reader/wrangler.jsonc"
       ]
     },
