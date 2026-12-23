@@ -51,7 +51,12 @@ in the same directory under the names above. Check that the stack includes
 Stop automated deployments. Keep the project name (default `waypoint`), data
 directory, IDs, environment, sync mode and URLs. For a synced writer explicitly
 set `WAYPOINT_SYNC=on` even if the old file relied on the writer's default.
-Set the bind mount and sidecar options above. Pass private files as Compose
+Pin the running release with `WAYPOINT_VERSION` during takeover. Map `DATA_DIR`
+to `WAYPOINT_DATA_HOST_DIR`, `WRITER_UID` and `WRITER_GID` to `WAYPOINT_UID` and
+`WAYPOINT_GID`, and `WRITER_HOST_PORT` to `WAYPOINT_HOST_PORT`. For Tailscale map
+`TAILSCALE_HOSTNAME` to `WAYPOINT_TS_HOSTNAME` and `TAILSCALE_TAGS=tag:example`
+to `WAYPOINT_TS_EXTRA_ARGS=--advertise-tags=tag:example`. Only `TS_AUTHKEY`
+comes from the sidecar file. Review custom overrides separately. Pass private files as Compose
 interpolation inputs, for example with the Tailscale override installed:
 
 ```sh
@@ -63,3 +68,7 @@ Later files take precedence and shell variables override files. Omit the TS file
 for host access. Use the same options on subsequent commands. In Dockhand name
 the stack after the existing project and enter the equivalent variables.
 Do not run a second project against the same data.
+
+To return to managed deployment, stop automatic updates and run the original
+`upgrade.sh --instance /path/to/instance.env X.Y.Z` with its original state
+directory, bind mount and project name intact.

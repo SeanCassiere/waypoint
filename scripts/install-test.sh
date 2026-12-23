@@ -438,7 +438,6 @@ services:
   ts-waypoint:
     image: $old_image
     entrypoint: ["node", "-e", "setInterval(() => {}, 1 << 30)"]
-    # Keep the real state volume so takeover tests can check its identity.
     healthcheck:
       disable: true
 EOF
@@ -507,9 +506,8 @@ mkdir "$work/standalone"
 cp "$repo/docker/compose.yaml" "$work/standalone/"
 published=ghcr.io/seancassiere/waypoint-writer
 docker_ tag "$new_image" "$published:$name-first"
-# A distinct image for the version change, even when the merge base predates /data.
-printf 'FROM %s\nLABEL test.version=second\n' "$new_image" |
-  docker_ build -q -t "$published:$name-second" - >/dev/null
+# Roll back the populated volume to the merge base, then forward again.
+docker_ tag "$old_image" "$published:$name-second"
 export WAYPOINT_VERSION="$name-first"
 fresh() (
   cd "$work/standalone"
@@ -533,9 +531,9 @@ before="$(fresh ps -q writer)"
 WAYPOINT_VERSION="$name-second" fresh up -d --wait --pull never
 [[ "$before" != "$(fresh ps -q writer)" ]] || fail "version change didn't replace writer"
 read_note
+curl -fsS "http://127.0.0.1:$port/healthz" | grep -q "$old_sha"
 fresh up -d --wait --pull never --force-recreate --no-deps writer
 read_note
-fresh down --volumes
 
 step "cloud settings from a private file and stack variables"
 (
@@ -551,11 +549,13 @@ R2_SECRET_ACCESS_KEY=fixture
 R2_BUCKET=example
 EOF
   check_cloud() {
-    fresh "$@" config --format json | jq -e '.services.writer.environment |
-      .WAYPOINT_SYNC == "on" and .WAYPOINT_BASE_URL == "https://writer.example.test" and
-      .TURSO_DATABASE_URL == "libsql://db.example.test" and .TURSO_AUTH_TOKEN == "fixture" and
-      .R2_ACCOUNT_ID == "example" and .R2_ACCESS_KEY_ID == "fixture" and
-      .R2_SECRET_ACCESS_KEY == "fixture" and .R2_BUCKET == "example"' >/dev/null
+    fresh "$@" run --rm --no-deps --pull never writer node -e '
+      const e = process.env;
+      if (e.WAYPOINT_SYNC !== "on" || e.WAYPOINT_BASE_URL !== "https://writer.example.test" ||
+          e.TURSO_DATABASE_URL !== "libsql://db.example.test" || e.TURSO_AUTH_TOKEN !== "fixture" ||
+          e.R2_ACCOUNT_ID !== "example" || e.R2_ACCESS_KEY_ID !== "fixture" ||
+          e.R2_SECRET_ACCESS_KEY !== "fixture" || e.R2_BUCKET !== "example") process.exit(1);
+    '
   }
   check_cloud --env-file "$work/cloud.env"
   set -a
@@ -564,6 +564,7 @@ EOF
   set +a
   check_cloud
 )
+fresh down --volumes
 
 step "take over the managed project and return it to upgrade.sh"
 cp "$repo/docker/compose.tailscale.yaml" "$work/standalone/"
