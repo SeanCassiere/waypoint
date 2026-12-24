@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/SeanCassiere/waypoint/compare/v0.12.0...v0.13.0) (2026-12-24)
+
+
+### Features
+
+* **writer:** clean up many collections and links at once with bulk actions ([#225](https://github.com/SeanCassiere/waypoint/issues/225)) ([04532f2](https://github.com/SeanCassiere/waypoint/commit/04532f250ca5b535799814e328ed92a8b82caa4c))
+
 ## [0.12.0](https://github.com/SeanCassiere/waypoint/compare/v0.11.1...v0.12.0) (2026-12-23)
 
 
