@@ -1,7 +1,7 @@
 // `pnpm dev`'s data directory: `dev.json` (its generated keys), `writer/` (the writer's own data
 // directory) and `bucket/` (the stand-in bucket).
 import { randomBytes, randomUUID } from "node:crypto";
-import { readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 
 import { ownDataDirectory } from "../../apps/writer/src/data-dir.ts";
@@ -92,20 +92,23 @@ const newState = (): DevState => ({
 });
 
 /**
- * What's in a directory, or nothing if there isn't one. Refuses links: `pnpm dev` makes none, and
- * writing or deleting through one would reach files outside its directory.
+ * What's in a directory, or nothing if there isn't one. Refuses links, hard ones too: `pnpm dev`
+ * makes none, and writing or deleting through one would reach files outside its directory.
  */
 async function names(directory: string): Promise<string[]> {
+  let found: string[];
   try {
-    const entries = await readdir(directory, { withFileTypes: true });
-    const link = entries.find((entry) => entry.isSymbolicLink());
-    if (link)
-      throw new Error(`${join(directory, link.name)} is a link, so ${directory} is left alone`);
-    return entries.map((entry) => entry.name);
+    found = await readdir(directory);
   } catch (error) {
     if (hasCode(error, "ENOENT")) return [];
     throw error;
   }
+  for (const name of found) {
+    const entry = await lstat(join(directory, name));
+    if (entry.isSymbolicLink() || (entry.isFile() && entry.nlink > 1))
+      throw new Error(`${join(directory, name)} is a link, so ${directory} is left alone`);
+  }
+  return found;
 }
 
 /**

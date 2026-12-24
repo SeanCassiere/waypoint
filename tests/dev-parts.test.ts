@@ -1,6 +1,16 @@
 // The parts of `pnpm dev` that are awkward to reach through its process (dev-server.test.ts).
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import {
+  link,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
@@ -63,10 +73,12 @@ describe("claimDevData", () => {
       await writeFile(join(root, "writer", "notes.md"), "kept");
       const state = await readFile(join(root, "dev.json"), "utf8");
       await writeFile(elsewhere, state);
-      await rm(join(root, name), { force: true });
-      await symlink(elsewhere, join(root, name));
-      for (const reset of [false, true])
-        await expect(claimDevData(root, { reset })).rejects.toThrow("is a link");
+      for (const makeLink of [symlink, link]) {
+        await rm(join(root, name), { force: true });
+        await makeLink(elsewhere, join(root, name));
+        for (const reset of [false, true])
+          await expect(claimDevData(root, { reset })).rejects.toThrow("is a link");
+      }
       expect(await readFile(elsewhere, "utf8")).toBe(state);
       expect(await readFile(join(root, "writer", "notes.md"), "utf8")).toBe("kept");
     },
