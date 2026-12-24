@@ -86,20 +86,27 @@ describe("pnpm dev:stack", () => {
       expect(await stopDev(first)).toBe(0);
       await portsAreFree();
 
-      // One of its programs dies: everything else goes with it, Wrangler's own children too. When
-      // Wrangler's workerd dies, Wrangler itself keeps running.
-      for (const victim of ["a program", "workerd"]) {
+      // One of its programs dies: everything else goes with it, Wrangler's own children too.
+      // Wrangler itself outlives those, and says nothing about some of them.
+      for (const [program, signal] of [
+        ["tursodb", "SIGKILL"],
+        ["workerd", "SIGKILL"],
+        ["workerd", "SIGTERM"],
+        ["esbuild", "SIGKILL"],
+      ] as const) {
         const again = run();
         expect(await again.ready).toBe(sample);
         const before = processes();
         const groups = before
-          .filter(({ parent }) => parent === again.child.pid)
+          .filter(({ pid, parent, group }) => parent === again.child.pid && pid === group)
           .map(({ pid }) => pid);
         expect(groups).toHaveLength(3);
-        const workerd = before.find(
-          ({ group, command }) => groups.includes(group) && command.endsWith("workerd"),
-        );
-        process.kill(victim === "workerd" ? workerd!.pid : groups[0]!, "SIGKILL");
+        // The older workerd has the reader's port, and the older esbuild watches its source.
+        const [victim] = before
+          .filter(({ group, command }) => groups.includes(group) && command.endsWith(program))
+          .map(({ pid }) => pid)
+          .toSorted((one, other) => one - other);
+        process.kill(victim!, signal);
         expect(await again.exited).toBe(1);
         expect(again.output()).toContain("stopped, so everything else does too");
         expect(processes().filter(({ group }) => groups.includes(group))).toEqual([]);

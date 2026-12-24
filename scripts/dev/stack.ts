@@ -5,16 +5,16 @@
 // Local programs stand in for the cloud (docs/trust-model.md): `tursodb` for Turso, with a
 // translator for the one endpoint it lacks (turso-cursor.ts), and a directory for the bucket
 // (s3-server.ts). Every address is 127.0.0.1, and no setting of the shell reaches a child process.
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
+import { connect, createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { parseArgs } from "node:util";
+import { parseArgs, promisify } from "node:util";
 
 import { serve } from "@hono/node-server";
 
@@ -109,12 +109,15 @@ const ending = new AbortController();
 const STOPPED = "stopped by a signal";
 
 /**
- * Wrangler's only sign that workerd died: it keeps running and starts another one, whose port may
- * never answer again.
+ * Wrangler outlives the programs it starts. When workerd crashes it says this and starts another
+ * one, which may never answer. Of the rest it says nothing (`breaksDown` notices).
  */
 const RUNTIME_CRASHED = "The Workers runtime crashed";
+const stopped = (name: string): Error => new Error(`${name} stopped, so everything else does too`);
 
 interface Program {
+  /** The process group of the program and everything it started. */
+  group: number;
   /** Signals the program and everything it started. */
   signal(name: "SIGTERM" | "SIGKILL"): void;
   exited: Promise<unknown>;
@@ -138,7 +141,7 @@ function start(name: string, command: string, args: string[], env: Record<string
     // A process group of its own, so Wrangler's children can be stopped with it.
     { cwd: repo, env, detached: true, stdio: ["ignore", "pipe", "pipe", "ipc"] },
   );
-  const died = (): void => ending.abort(new Error(`${name} stopped, so everything else does too`));
+  const died = (): void => ending.abort(stopped(name));
   for (const output of [child.stdout, child.stderr])
     if (output)
       createInterface(output).on("line", (line) => {
@@ -146,10 +149,12 @@ function start(name: string, command: string, args: string[], env: Record<string
         if (line.includes(RUNTIME_CRASHED)) died();
       });
   child.once("exit", died);
+  const group = child.pid!;
   programs[name] = {
+    group,
     signal: (signal) => {
       try {
-        process.kill(-child.pid!, signal);
+        process.kill(-group, signal);
       } catch (error) {
         // The whole group is gone already.
         if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
@@ -191,6 +196,36 @@ async function answers(what: string, url: string, healthy: boolean): Promise<voi
   throw new Error(`The ${what} didn't start within ${START_LIMIT_MS / 1000} s`);
 }
 
+const listens = (port: number): Promise<boolean> =>
+  new Promise((settle) => {
+    const socket = connect(port, "127.0.0.1", () => settle(true)).once("error", () =>
+      settle(false),
+    );
+    socket.once("connect", () => socket.destroy());
+  });
+/** The process IDs of Wrangler's esbuilds, which bundle the Worker when its source changes. */
+async function esbuilds(group: number): Promise<string[]> {
+  const { stdout } = await promisify(execFile)("ps", ["-A", "-o", "pgid=,pid=,comm="]);
+  return stdout.split("\n").flatMap((line) => {
+    const [pgid, pid, command = ""] = line.trim().split(/\s+/);
+    return pid && pgid === String(group) && command.endsWith("esbuild") ? [pid] : [];
+  });
+}
+/**
+ * Settles once Wrangler has lost the reader's port, or an esbuild: it would go on serving old code
+ * without a word. It keeps both for as long as it runs, however often it reloads the Worker, whose
+ * own workerd it does replace.
+ */
+async function breaksDown(group: number, port: number): Promise<void> {
+  const seen = new Set<string>();
+  for (;;) {
+    const now = await esbuilds(group);
+    for (const pid of now) seen.add(pid);
+    if (now.length < seen.size || !(await listens(port))) return;
+    await delay(1000);
+  }
+}
+
 /** Serves a stand-in from this process, on any free port. */
 async function standIn(fetch: (request: Request) => Promise<Response>) {
   const server = serve({ fetch, hostname: "127.0.0.1", port: 0 });
@@ -206,6 +241,7 @@ async function standIn(fetch: (request: Request) => Promise<Response>) {
   return { url: loopback(address.port), close };
 }
 
+/** Starts everything, then fails if the reader breaks down. */
 async function run(
   root: string,
   ports: { writer: number; reader: number; turso: number },
@@ -296,6 +332,8 @@ async function run(
     answers("reader", `${reader}/healthz`, true),
   ]);
 
+  // Before anyone is told it's ready.
+  const broken = breaksDown(programs.reader!.group, ports.reader);
   const url = await openSample(root, writer, {
     signal: ending.signal,
     owner: DEV_STACK,
@@ -309,6 +347,8 @@ async function run(
   console.log(
     `\n  Writer      ${writer}\n  Reader      ${reader}\n  Share link  ${url ?? "none: share a collection from the writer"}\n`,
   );
+  await broken;
+  throw stopped("reader");
 }
 
 async function main(): Promise<number> {
@@ -335,9 +375,10 @@ async function main(): Promise<number> {
   const cursor = await standIn(cursorHandler(loopback(ports.turso)));
   let failure: unknown;
   try {
-    const ended = once(ending.signal, "abort");
-    await Promise.race([ended, run(root, ports, tursodb, s3.url, cursor.url)]);
-    await ended;
+    await Promise.race([
+      once(ending.signal, "abort"),
+      run(root, ports, tursodb, s3.url, cursor.url),
+    ]);
   } catch (error) {
     failure = error;
   }
