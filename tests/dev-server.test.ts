@@ -3,7 +3,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -152,11 +152,15 @@ describe("pnpm dev", () => {
   }, 60_000);
 
   it("refuses a data directory whose writes would restart the server", async () => {
-    const inside = fileURLToPath(new URL("../scripts/dev/.data", import.meta.url));
-    const { exited, output } = run([`--data-dir=${inside}`]);
-    expect(await exited).toBe(2);
-    expect(output()).toContain("which is watched");
-    expect(existsSync(inside)).toBe(false);
+    const sources = fileURLToPath(new URL("../scripts/dev", import.meta.url));
+    const alias = join(scratch, "alias");
+    await symlink(sources, alias, "junction");
+    for (const parent of [sources, alias]) {
+      const { exited, output } = run([`--data-dir=${join(parent, ".data")}`]);
+      expect(await exited).toBe(1);
+      expect(output()).toContain("which is watched");
+    }
+    expect(existsSync(join(sources, ".data"))).toBe(false);
   }, 30_000);
 
   it("exits with a clear message when a port is taken", async () => {

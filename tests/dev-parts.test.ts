@@ -1,6 +1,6 @@
 // The parts of `pnpm dev` that are awkward to reach through its process (dev-server.test.ts).
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
@@ -50,6 +50,20 @@ describe("claimDevData", () => {
     await expect(claimDevData(scratch)).rejects.toThrow("left alone");
     expect(await readdir(scratch)).toEqual([name]);
     expect(await readFile(join(scratch, name), "utf8")).toBe("kept");
+  });
+
+  it("never writes its keys through a file that's already there", async () => {
+    await (
+      await claimDevData(scratch)
+    )();
+    const elsewhere = join(scratch, "elsewhere");
+    await writeFile(elsewhere, "kept");
+    await symlink(elsewhere, join(scratch, "dev.json.tmp"));
+    await (
+      await claimDevData(scratch, { reset: true })
+    )();
+    expect(await readFile(elsewhere, "utf8")).toBe("kept");
+    expect((await stat(join(scratch, "dev.json"))).mode & 0o777).toBe(0o600);
   });
 
   it("finishes a first run that stopped once it had the lock", async () => {

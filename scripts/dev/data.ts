@@ -1,10 +1,13 @@
 // `pnpm dev`'s data directory: `dev.json` (its generated keys), `writer/` (the writer's own data
 // directory) and `bucket/` (the stand-in bucket).
-import { randomBytes } from "node:crypto";
-import { readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { randomBytes, randomUUID } from "node:crypto";
+import { readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 
 import { ownDataDirectory } from "../../apps/writer/src/data-dir.ts";
+
+const hasCode = (error: unknown, code: string): boolean =>
+  error instanceof Error && "code" in error && error.code === code;
 
 const STATE_FILE = "dev.json";
 /** In `dev.json`, so another program's file of that name isn't taken for ours. */
@@ -21,6 +24,21 @@ export interface DevState {
   rawCapKey: string;
   /** Whether the sample content was added. It's never added twice. */
   seeded: boolean;
+}
+
+/** A path with its links resolved, as far as it exists. */
+async function resolved(path: string): Promise<string> {
+  try {
+    return await realpath(path);
+  } catch (error) {
+    if (!hasCode(error, "ENOENT") || dirname(path) === path) throw error;
+    return join(await resolved(dirname(path)), basename(path));
+  }
+}
+/** Whether `path` is `directory` or in it, wherever links lead. */
+export async function isInside(path: string, directory: string): Promise<boolean> {
+  const way = relative(await resolved(directory), await resolved(path));
+  return way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way);
 }
 
 export const writerDirectory = (root: string): string => join(root, "writer");
@@ -54,10 +72,17 @@ export async function readState(root: string): Promise<DevState> {
 
 export async function writeState(root: string, state: DevState): Promise<void> {
   const path = join(root, STATE_FILE);
-  await writeFile(`${path}.tmp`, `${JSON.stringify({ createdBy: CREATED_BY, ...state })}\n`, {
-    mode: 0o600,
-  });
-  await rename(`${path}.tmp`, path);
+  // Always a new file (`wx`): an existing one would keep its own mode, or be a link elsewhere.
+  const temporary = `${path}.${randomUUID()}`;
+  try {
+    await writeFile(temporary, `${JSON.stringify({ createdBy: CREATED_BY, ...state })}\n`, {
+      flag: "wx",
+      mode: 0o600,
+    });
+    await rename(temporary, path);
+  } finally {
+    await rm(temporary, { force: true });
+  }
 }
 
 const newState = (): DevState => ({
@@ -76,12 +101,14 @@ export async function claimDevData(
   { reset = false }: { reset?: boolean } = {},
 ): Promise<() => Promise<void>> {
   const found = await readdir(root).catch((error: unknown): string[] => {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+    if (hasCode(error, "ENOENT")) return [];
     throw error;
   });
   const existing = found.includes(STATE_FILE);
   if (!existing && found.some((name) => !LOCK.test(name)))
-    throw new Error(`${root} holds something other than pnpm dev's data, so it's left alone`);
+    throw new Error(
+      `${root} holds something other than pnpm dev's data, so it's left alone. If a first pnpm dev was cut short there, delete it yourself`,
+    );
   // Another program may have a dev.json too, so its contents have to be ours as well.
   if (existing) await readState(root);
   const release = await ownDataDirectory(root, "pnpm dev");

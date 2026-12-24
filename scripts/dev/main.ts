@@ -6,11 +6,11 @@
 // Stand-ins replace the cloud (docs/trust-model.md): nothing here ships, and it never contacts
 // Turso or a bucket or reads an inherited WAYPOINT_*, TURSO_* or R2_* setting.
 import { spawn, type ChildProcess } from "node:child_process";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { claimDevData } from "./data.ts";
+import { claimDevData, isInside } from "./data.ts";
 import { supervise } from "./supervisor.ts";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
@@ -58,12 +58,6 @@ function options() {
   };
   if (parsed.port === parsed.readerPort)
     throw new Error("The writer and the reader need different ports");
-  // Its own writes would restart the server for ever.
-  const watched = SOURCES.find((source) => {
-    const path = relative(source, parsed.dataDir);
-    return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
-  });
-  if (watched) throw new Error(`--data-dir can't be inside ${watched}, which is watched`);
   return parsed;
 }
 
@@ -113,6 +107,10 @@ async function main(): Promise<number> {
     console.log(USAGE);
     return 0;
   }
+  // Its own writes would restart the server for ever.
+  for (const source of SOURCES)
+    if (await isInside(dataDir, source))
+      throw new Error(`--data-dir can't be inside ${source}, which is watched for changes`);
   const stop = new AbortController();
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
     process.on(signal, () => stop.abort());
