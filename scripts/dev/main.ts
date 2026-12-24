@@ -2,7 +2,7 @@
 // Usage: pnpm dev [--port <n>] [--reader-port <n>] [--reset] [--data-dir <dir>]
 // `pnpm dev` builds the viewer's browser assets (turbo skips it when nothing changed), then runs
 // this file, which settles what a restart can't fix (arguments, the data directory), keeps
-// scripts/dev/server.ts running and restarts it when server, reader or shared source changes.
+// scripts/dev/server.ts running, and rebuilds the assets and restarts it when source changes.
 // Stand-ins replace the cloud (docs/trust-model.md): nothing here ships, and it never contacts
 // Turso or a bucket or reads an inherited WAYPOINT_*, TURSO_* or R2_* setting.
 import { spawn, type ChildProcess } from "node:child_process";
@@ -10,6 +10,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { buildAssets } from "./assets.ts";
 import { claimDevData, isInside } from "./data.ts";
 import { supervise } from "./supervisor.ts";
 
@@ -26,12 +27,19 @@ const USAGE = `Usage: pnpm dev [options]
 
 const SOURCES = [
   "apps/writer/src",
+  "apps/writer/viewer.build.ts",
   "apps/reader/src",
   "packages/core/src",
   "packages/render/src",
   "packages/ui/src",
   "scripts/dev",
 ].map((path) => resolve(repo, path));
+
+const VIEWER_ASSETS = {
+  script: resolve(repo, "apps/writer/viewer.build.ts"),
+  output: resolve(repo, "apps/writer/dist/viewer"),
+  temporary: resolve(repo, ".dev"),
+};
 
 function options() {
   const { values } = parseArgs({
@@ -117,7 +125,12 @@ async function main(): Promise<number> {
   // Held until the end, restarts included, so another `pnpm dev --reset` can't slip in between.
   const release = await claimDevData(dataDir, { reset });
   try {
-    return await supervise(() => startServer(dataDir, port, readerPort), SOURCES, stop.signal);
+    return await supervise({
+      start: () => startServer(dataDir, port, readerPort),
+      build: () => buildAssets(VIEWER_ASSETS, stop.signal),
+      sources: SOURCES,
+      signal: stop.signal,
+    });
   } finally {
     await release();
   }

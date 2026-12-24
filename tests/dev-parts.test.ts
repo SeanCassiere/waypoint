@@ -14,10 +14,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ownDataDirectory } from "../apps/writer/src/data-dir.ts";
+import { buildAssets } from "../scripts/dev/assets.ts";
 import { claimDevData } from "../scripts/dev/data.ts";
 import { FileBucket } from "../scripts/dev/file-bucket.ts";
 import { supervise } from "../scripts/dev/supervisor.ts";
@@ -123,7 +126,7 @@ describe("claimDevData", () => {
 });
 
 /** A server that reports each start, then behaves as its source says. */
-async function supervised(source: string) {
+async function supervised(source: string, build = () => Promise.resolve(true)) {
   const directory = join(scratch, "src");
   const server = join(directory, "server.ts");
   const starts = join(scratch, "starts");
@@ -131,12 +134,13 @@ async function supervised(source: string) {
   await writeFile(server, source);
   await writeFile(starts, "");
   const stop = new AbortController();
-  const code = supervise(
-    () =>
+  const code = supervise({
+    start: () =>
       spawn(process.execPath, [server, starts], { stdio: ["ignore", "ignore", "ignore", "ipc"] }),
-    [directory],
-    stop.signal,
-  );
+    build,
+    sources: [directory],
+    signal: stop.signal,
+  });
   const started = (times: number) =>
     vi.waitFor(async () => expect(await readFile(starts, "utf8")).toBe("x".repeat(times)), 5000);
   return { server, code, stop, started };
@@ -145,6 +149,7 @@ const bytes = (value: string) => new TextEncoder().encode(value);
 
 describe("supervise", () => {
   const report = 'require("node:fs").appendFileSync(process.argv[2], "x");process.send("ready");';
+  const stayUp = `${report}setInterval(() => {}, 1000);`;
 
   it("restarts on a source change, and after a crash waits for the next one", async () => {
     const { server, code, stop, started } = await supervised(report);
@@ -164,6 +169,101 @@ describe("supervise", () => {
   it("gives up with the exit code of a first start that fails", async () => {
     const { code } = await supervised("process.exit(3)");
     expect(await code).toBe(3);
+  });
+
+  it("keeps the server up while the build fails, and restarts it once that's fixed", async () => {
+    const build = vi
+      .fn<() => Promise<boolean>>()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValue(true);
+    const { server, code, stop, started } = await supervised(stayUp, build);
+    await started(1);
+    await writeFile(server, `${stayUp} `);
+    await vi.waitFor(() =>
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining("The build failed")),
+    );
+    expect(console.error).not.toHaveBeenCalledWith(expect.stringContaining("The server stopped"));
+    await started(1);
+    await writeFile(server, stayUp);
+    await started(2);
+    expect(build).toHaveBeenCalledTimes(2);
+    stop.abort();
+    await code;
+  });
+
+  it("builds again for a change made during a build", async () => {
+    const build = vi
+      .fn<() => Promise<boolean>>()
+      .mockImplementationOnce(async () => {
+        await writeFile(join(scratch, "src", "server.ts"), stayUp);
+        await delay(300);
+        return true;
+      })
+      .mockResolvedValue(true);
+    const { server, code, stop, started } = await supervised(stayUp, build);
+    await started(1);
+    await writeFile(server, `${stayUp} `);
+    await vi.waitFor(() => expect(build).toHaveBeenCalledTimes(2), 3000);
+    stop.abort();
+    await code;
+  });
+});
+
+/** A build whose script writes a file, then runs `rest`. */
+async function assetBuild(rest = "") {
+  const script = join(scratch, "build.ts");
+  const write = (content: string, then = "") =>
+    writeFile(
+      script,
+      `require("node:fs").writeFileSync(process.argv[2] + "/a.css", "${content}");${then}`,
+    );
+  await write("one", rest);
+  const build = { script, output: join(scratch, "output"), temporary: join(scratch, "temporary") };
+  return { build, write };
+}
+
+describe("buildAssets", () => {
+  const going = new AbortController().signal;
+
+  it("makes the same files as build:viewer", async () => {
+    const writer = fileURLToPath(new URL("../apps/writer/", import.meta.url));
+    const output = join(scratch, "output");
+    const script = join(writer, "viewer.build.ts");
+    expect(await buildAssets({ script, output, temporary: scratch }, going)).toBe(true);
+    const names = (await readdir(join(writer, "dist/viewer"))).toSorted();
+    expect((await readdir(output)).toSorted()).toEqual(names);
+    for (const name of names)
+      expect(await readFile(join(output, name))).toEqual(
+        await readFile(join(writer, "dist/viewer", name)),
+      );
+  });
+
+  it("leaves the last good files when a build fails, and reads the fixed script", async () => {
+    const { build, write } = await assetBuild();
+    expect(await buildAssets(build, going)).toBe(true);
+    await write("half", 'throw new Error("broken build")');
+    expect(await buildAssets(build, going)).toBe(false);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("broken build"));
+    expect(await readFile(join(build.output, "a.css"), "utf8")).toBe("one");
+    await write("two");
+    expect(await buildAssets(build, going)).toBe(true);
+    expect(await readFile(join(build.output, "a.css"), "utf8")).toBe("two");
+    expect(await readdir(build.temporary)).toEqual([]);
+  });
+
+  it("stops at once when pnpm dev does, leaving nothing behind", async () => {
+    const { build } = await assetBuild("setInterval(() => {}, 1000)");
+    const stop = new AbortController();
+    const built = buildAssets(build, stop.signal);
+    await vi.waitFor(async () => {
+      const [directory = ""] = await readdir(build.temporary);
+      expect(await readdir(join(build.temporary, directory))).toEqual(["a.css"]);
+    }, 5000);
+    stop.abort();
+    expect(await built).toBe(false);
+    expect(await readdir(build.temporary)).toEqual([]);
+    expect(await readdir(scratch)).not.toContain("output");
+    expect(console.error).not.toHaveBeenCalled();
   });
 });
 

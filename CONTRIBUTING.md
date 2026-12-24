@@ -21,9 +21,9 @@ pnpm dev        # a writer on http://127.0.0.1:7430 and the public reader on htt
 `pnpm dev` prints both addresses and a sample share URL that opens in the reader. Share a collection
 from the writer and its link works too; revoke it and the reader answers 404 within about 6 s.
 
-- It restarts by itself when the writer's, the reader's or a shared package's source changes. The
-  viewer's browser scripts and stylesheet (`apps/writer/src/client`, `viewer.build.ts`) are built
-  when it starts, so after changing those, run `pnpm dev` again.
+- It restarts by itself when the writer's, the reader's or a shared package's source changes, and
+  rebuilds the viewer's browser scripts and stylesheet first. Refresh the page to see the change. If
+  that build fails, it prints why and the running server stays as it was until you save a fix.
 - Its data is in `.dev/local` in the checkout and survives restarts, share URLs included.
   `pnpm dev --reset` deletes it and starts afresh.
 - `--port` and `--reader-port` choose other ports. Share URLs contain the reader's port, so existing
