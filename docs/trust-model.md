@@ -107,7 +107,7 @@ The MCP launcher fetches `/mcp/server.mjs` from the writer and **executes it** (
 - **None of it ships.** It lives in `scripts/dev`, which no image, bundle or release contains, and the writer and the reader have no development switch.
 - **It can't pick up a real instance's settings.** Its config is built in code, and `WAYPOINT_*`, `TURSO_*`, `R2_*` and similar variables are removed from the server's environment, so a shell that sourced a real env file changes nothing.
 - **Its keys are its own.** The share token key and the raw capability key are generated per data directory, in `dev.json` (mode 600) under the gitignored `.dev/local`, which `.dockerignore` also keeps out of image builds.
-- **It only deletes what it made.** `--reset` removes the server's two directories, `writer` and `bucket`, and only next to a `dev.json` that `pnpm dev` wrote. It refuses while another `pnpm dev` is using them.
+- **It only deletes what it made.** `--reset` removes the server's two directories, `writer` and `bucket`, and only next to a `dev.json` that `pnpm dev` wrote. It refuses while another `pnpm dev` is using them, and `pnpm dev` won't start on a directory with symbolic or hard links in it, which could lead its writes elsewhere.
 
 ## Deploy pipeline
 
