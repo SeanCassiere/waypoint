@@ -1,18 +1,18 @@
 // Runs `pnpm dev` or `pnpm dev:stack` as a process, without the package script's build, which turbo
 // runs before these tests.
 import { spawn, type ChildProcess } from "node:child_process";
-import { randomInt } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 
+let ports = 0;
 /**
- * A free port from 20000 to 31999. Asking the system for one (port 0) gives one it also uses for
- * outgoing connections, so another test running at the same time can take it before, or between,
- * the starts that need it.
+ * A free port that no test running at the same time is given: each process has its own 16, from
+ * 11000 to 31999. The system's own choice (port 0) comes from the range it also uses for outgoing
+ * connections, so something else can take it before, or between, the starts that need it.
  */
 export async function freePort(): Promise<number> {
-  const port = randomInt(20_000, 32_000);
+  const port = 11_000 + ((process.pid * 16 + ports++) % 21_000);
   const server = createServer();
   const free = await new Promise<boolean>((resolve) => {
     server.once("error", () => resolve(false)).listen(port, "127.0.0.1", () => resolve(true));
