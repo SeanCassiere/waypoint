@@ -13,3 +13,4 @@ coverage/
 .pnpm-store/
 .tools/
 .turbo/
+.dev/

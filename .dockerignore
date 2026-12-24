@@ -9,6 +9,7 @@
 *.db*
 **/*.db*
 .tools/
+.dev/
 **/coverage/
 docs/
 **/*.tsbuildinfo

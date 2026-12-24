@@ -1,0 +1,192 @@
+// The parts of `pnpm dev` that are awkward to reach through its process (dev-server.test.ts).
+import { spawn } from "node:child_process";
+import {
+  link,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { text } from "node:stream/consumers";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ownDataDirectory } from "../apps/writer/src/data-dir.ts";
+import { claimDevData } from "../scripts/dev/data.ts";
+import { FileBucket } from "../scripts/dev/file-bucket.ts";
+import { supervise } from "../scripts/dev/supervisor.ts";
+
+let scratch: string;
+beforeEach(async () => {
+  scratch = await mkdtemp(join(tmpdir(), "waypoint-dev-parts-"));
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+});
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await rm(scratch, { recursive: true, force: true });
+});
+
+describe("claimDevData", () => {
+  it("leaves a directory it didn't make alone, --reset or not", async () => {
+    await writeFile(join(scratch, "waypoint.db"), "real data");
+    for (const reset of [false, true])
+      await expect(claimDevData(scratch, { reset })).rejects.toThrow("left alone");
+    expect(await readdir(scratch)).toEqual(["waypoint.db"]);
+  });
+
+  it.each([
+    '{"debug":true}',
+    "not JSON",
+    '{"shareTokenKey":"","rawCapKey":"","seeded":true}',
+    '{"createdBy":"waypoint pnpm dev","shareTokenKey":"","rawCapKey":"","seeded":true}',
+  ])("isn't fooled by another dev.json: %s", async (state) => {
+    await writeFile(join(scratch, "dev.json"), state);
+    await mkdir(join(scratch, "writer"));
+    for (const reset of [false, true])
+      await expect(claimDevData(scratch, { reset })).rejects.toThrow("left alone");
+    expect(await readFile(join(scratch, "dev.json"), "utf8")).toBe(state);
+    expect((await readdir(scratch)).toSorted()).toEqual(["dev.json", "writer"]);
+  });
+
+  it.each(["dev.json.tmp", "writer-lock.json"])("leaves an unrelated %s alone", async (name) => {
+    await writeFile(join(scratch, name), "kept");
+    await expect(claimDevData(scratch)).rejects.toThrow("left alone");
+    expect(await readdir(scratch)).toEqual([name]);
+    expect(await readFile(join(scratch, name), "utf8")).toBe("kept");
+  });
+
+  it.each(["dev.json", "dev.json.tmp", "writer-lock.json.tmp", "writer/writer-lock.json.tmp"])(
+    "refuses a link at %s, --reset or not",
+    async (name) => {
+      const root = join(scratch, "root");
+      const elsewhere = join(scratch, "elsewhere");
+      await (
+        await claimDevData(root)
+      )();
+      await writeFile(join(root, "writer", "notes.md"), "kept");
+      const state = await readFile(join(root, "dev.json"), "utf8");
+      await writeFile(elsewhere, state);
+      for (const makeLink of [symlink, link]) {
+        await rm(join(root, name), { force: true });
+        await makeLink(elsewhere, join(root, name));
+        for (const reset of [false, true])
+          await expect(claimDevData(root, { reset })).rejects.toThrow("is a link");
+      }
+      expect(await readFile(elsewhere, "utf8")).toBe(state);
+      expect(await readFile(join(root, "writer", "notes.md"), "utf8")).toBe("kept");
+    },
+  );
+
+  it("replaces its keys with a new file only it can read", async () => {
+    await (
+      await claimDevData(scratch)
+    )();
+    await writeFile(join(scratch, "dev.json.tmp"), "kept", { mode: 0o644 });
+    await (
+      await claimDevData(scratch, { reset: true })
+    )();
+    expect(await readFile(join(scratch, "dev.json.tmp"), "utf8")).toBe("kept");
+    expect((await stat(join(scratch, "dev.json"))).mode & 0o777).toBe(0o600);
+  });
+
+  it("finishes a first run that stopped once it had the lock", async () => {
+    await (
+      await ownDataDirectory(scratch)
+    )();
+    await (
+      await claimDevData(scratch)
+    )();
+    expect(await readdir(scratch)).toContain("dev.json");
+  });
+
+  it("resets only what pnpm dev wrote", async () => {
+    await (
+      await claimDevData(scratch)
+    )();
+    const before = await readFile(join(scratch, "dev.json"), "utf8");
+    await writeFile(join(scratch, "writer", "waypoint.db"), "dev data");
+    await writeFile(join(scratch, "important.txt"), "kept");
+    await (
+      await claimDevData(scratch, { reset: true })
+    )();
+    expect(await readFile(join(scratch, "important.txt"), "utf8")).toBe("kept");
+    expect(await readdir(scratch)).not.toContain("writer");
+    expect(await readFile(join(scratch, "dev.json"), "utf8")).not.toBe(before);
+  });
+});
+
+/** A server that reports each start, then behaves as its source says. */
+async function supervised(source: string) {
+  const directory = join(scratch, "src");
+  const server = join(directory, "server.ts");
+  const starts = join(scratch, "starts");
+  await mkdir(directory);
+  await writeFile(server, source);
+  await writeFile(starts, "");
+  const stop = new AbortController();
+  const code = supervise(
+    () =>
+      spawn(process.execPath, [server, starts], { stdio: ["ignore", "ignore", "ignore", "ipc"] }),
+    [directory],
+    stop.signal,
+  );
+  const started = (times: number) =>
+    vi.waitFor(async () => expect(await readFile(starts, "utf8")).toBe("x".repeat(times)), 5000);
+  return { server, code, stop, started };
+}
+const bytes = (value: string) => new TextEncoder().encode(value);
+
+describe("supervise", () => {
+  const report = 'require("node:fs").appendFileSync(process.argv[2], "x");process.send("ready");';
+
+  it("restarts on a source change, and after a crash waits for the next one", async () => {
+    const { server, code, stop, started } = await supervised(report);
+    await started(1);
+    await writeFile(join(scratch, "src", "notes.txt"), "not source");
+    await writeFile(server, `${report}process.disconnect();`);
+    await started(2);
+    await vi.waitFor(() =>
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining("The server stopped")),
+    );
+    await writeFile(server, report);
+    await started(3);
+    stop.abort();
+    await code;
+  });
+
+  it("gives up with the exit code of a first start that fails", async () => {
+    const { code } = await supervised("process.exit(3)");
+    expect(await code).toBe(3);
+  });
+});
+
+describe("FileBucket", () => {
+  it("keeps its objects for the next instance and answers like the real bucket", async () => {
+    const options = { contentType: "text/plain", contentLength: 1 };
+    const bucket = new FileBucket(scratch);
+    expect(await bucket.list("")).toEqual([]);
+    await bucket.putIfAbsent("blobs/sha256/a", bytes("1"), options);
+    await bucket.putIfAbsent("blobs/sha256/a", bytes("2"), options);
+    await bucket.put("collections/b.json", bytes("1"));
+    await bucket.put("collections/b.json", bytes("2"));
+    const later = new FileBucket(scratch);
+    expect(await later.list("")).toEqual(["blobs/sha256/a", "collections/b.json"]);
+    expect(await text(await later.get("blobs/sha256/a"))).toBe("1");
+    expect(await text(await later.get("collections/b.json"))).toBe("2");
+    await later.delete("blobs/sha256/a");
+    await later.delete("blobs/sha256/a");
+    expect(await later.head("blobs/sha256/a")).toBe(false);
+    await expect(later.get("blobs/sha256/a")).rejects.toMatchObject({
+      status: 404,
+      code: "NoSuchKey",
+    });
+    await expect(later.put("../outside", bytes("1"))).rejects.toThrow("Invalid bucket key");
+  });
+});
