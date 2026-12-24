@@ -20,7 +20,7 @@ import { serve } from "@hono/node-server";
 
 import { bucketDirectory, claimDevData, DEV_STACK, readState, writerDirectory } from "./data.ts";
 import { FileBucket } from "./file-bucket.ts";
-import { parsePort, portTaken } from "./ports.ts";
+import { listenError, parsePort } from "./ports.ts";
 import { s3Handler } from "./s3-server.ts";
 import { openSample } from "./seed.ts";
 import { cursorHandler } from "./turso-cursor.ts";
@@ -98,7 +98,7 @@ async function checkFree(what: string, flag: string, port: number): Promise<void
   try {
     await once(server, "listening");
   } catch (error) {
-    throw portTaken(what, flag, port, error);
+    throw listenError(what, flag, port, error);
   }
   server.close();
   await once(server, "close");

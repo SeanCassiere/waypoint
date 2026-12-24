@@ -9,7 +9,7 @@ import { startWriter, type RunningWriter } from "../../apps/writer/src/serve.ts"
 import { parseShareTokenKey } from "../../packages/core/src/index.ts";
 import { bucketDirectory, readState, writerDirectory } from "./data.ts";
 import { FileBucket } from "./file-bucket.ts";
-import { portTaken } from "./ports.ts";
+import { listenError } from "./ports.ts";
 import { startReader, type RunningReader } from "./reader.ts";
 import { openSample } from "./seed.ts";
 
@@ -42,9 +42,7 @@ async function listens(what: string, flag: string, at: number, listening: Promis
   try {
     await listening;
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "EADDRINUSE")
-      throw portTaken(what, flag, at, error);
-    throw error;
+    throw listenError(what, flag, at, error);
   }
 }
 
