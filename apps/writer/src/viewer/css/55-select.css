@@ -160,9 +160,16 @@ li:is(.item, .lrow) > .rowerr {
 body.selecting :is(.home, .wrap) {
   padding-bottom: 16px;
 }
-/* A toast sits above the bar, never over its actions. */
+/* A toast sits above the bar, never over its actions. The list leaves room for it (--toast-h, from
+   client/bulk.ts), so the last row's reason can scroll clear of both. */
 body:has(.selbar:not([hidden], [inert])) > .toasts {
   bottom: 78px;
+}
+body.selecting .selbar {
+  margin-top: calc(22px + var(--toast-h, 0px));
+}
+body.selecting [data-select] {
+  scroll-margin: calc(var(--bar-h) + 8px) 0 calc(90px + var(--toast-h, 0px));
 }
 
 /* What a bulk dialog applies to. */
@@ -227,8 +234,14 @@ body:has(.selbar:not([hidden], [inert])) > .toasts {
     justify-content: center;
     min-height: var(--tap);
   }
+  body.selecting .selbar {
+    margin-top: 0;
+  }
   body.selecting :is(.home, .wrap) {
-    padding-bottom: calc(150px + env(safe-area-inset-bottom));
+    padding-bottom: calc(150px + var(--toast-h, 0px) + env(safe-area-inset-bottom));
+  }
+  body.selecting [data-select] {
+    scroll-margin-bottom: calc(140px + var(--toast-h, 0px) + env(safe-area-inset-bottom));
   }
   body:has(.selbar:not([hidden], [inert])) > .toasts {
     bottom: calc(128px + env(safe-area-inset-bottom));

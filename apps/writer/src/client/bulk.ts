@@ -484,6 +484,17 @@ function finish(
   location.reload();
 }
 
+/** Tells the page how tall the toasts are, so the list can scroll clear of them (55-select.css). */
+function measureToasts(): void {
+  const height = $("[data-toast]")?.offsetHeight ?? 0;
+  document.body.style.setProperty("--toast-h", `${height}px`);
+}
+/** Scrolls the first failed row to where neither the toast nor the bar covers its reason. */
+function reveal(): void {
+  measureToasts();
+  $(".rowerr")?.closest("[data-select]")?.scrollIntoView({ block: "nearest" });
+}
+
 /** The failed rows, selected again, each with its reason; and an error toast. */
 function showFailures(failures: BulkFailures): void {
   enter();
@@ -505,6 +516,10 @@ function showFailures(failures: BulkFailures): void {
   if (shown) sync();
   else leave();
   toast(failures.text, { kind: "error", detail: bulkFailedDetail(failures, shown) });
+  reveal();
+  // After a reload the browser puts the old scroll position back as the page finishes loading.
+  if (document.readyState !== "complete")
+    window.addEventListener("load", () => setTimeout(reveal, 0), { once: true });
 }
 
 export function bindBulk(): void {
@@ -547,6 +562,9 @@ export function bindBulk(): void {
     () => "revoke the links",
   );
   document.addEventListener("click", onClick);
+  // Its height changes as toasts come and go, and as their text wraps.
+  const toasts = $("[data-toast]");
+  if (toasts) new ResizeObserver(measureToasts).observe(toasts);
   let raw: string | null = null;
   try {
     raw = sessionStorage.getItem(FAILURES_KEY);

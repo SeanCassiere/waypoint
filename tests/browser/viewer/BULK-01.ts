@@ -50,6 +50,33 @@ const scenario: ViewerScenario = {
     };
     const focused = (action: string) =>
       page.evaluate(`document.activeElement?.dataset.action === ${JSON.stringify(action)}`);
+    /** How far the toast's top is below the reason's bottom (negative: it covers the reason). */
+    const clearance = async (which: "first" | "last") => {
+      await page.waitForFunction("document.getAnimations().length === 0");
+      return z.number().parse(
+        await page.evaluate(`(() => {
+          const reasons = [...document.querySelectorAll(".rowerr")];
+          const reason = reasons.at(${which === "first" ? 0 : -1}).getBoundingClientRect();
+          if (reason.top < document.querySelector("header.bar").getBoundingClientRect().bottom) return -1;
+          return document.querySelector("[data-toast]").getBoundingClientRect().top - reason.bottom;
+        })()`),
+      );
+    };
+    /** At the end of the page, at both widths, the last reason isn't under the toast. */
+    const lastIsClear = async (where: string) => {
+      for (const size of [VIEWPORTS.phone, VIEWPORTS.desktop]) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One page, one size at a time.
+        await page.setViewportSize({ width: size.width, height: size.height });
+        // Two frames: the toast's new height reaches the page through a ResizeObserver.
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One page, one size at a time.
+        await page.evaluate(
+          "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => { scrollTo(0, document.documentElement.scrollHeight); done(); })))",
+        );
+        // oxlint-disable-next-line eslint/no-await-in-loop -- One page, one size at a time.
+        const gap = await clearance("last");
+        assert.ok(gap >= 0, `${where} at ${size.width}: the toast covers the reason by ${-gap}`);
+      }
+    };
     const noViolations = async (where: string) => {
       // Colours are only final once a dialog has faded in.
       await page.waitForFunction("document.getAnimations().length === 0");
@@ -161,6 +188,8 @@ const scenario: ViewerScenario = {
     );
     const [barBox, toastBox] = [await bar.boundingBox(), await error.boundingBox()];
     assert.ok(barBox && toastBox && toastBox.y + toastBox.height <= barBox.y, "toast over the bar");
+    assert.ok((await clearance("first")) >= 0, "the toast covers the refused row's reason");
+    await lastIsClear("a refused row");
     await noViolations("a failed row");
     // Nothing worked at all: the dialog says why and stays open.
     await page.locator('[data-action="bulk-trash"]').click();
@@ -205,6 +234,8 @@ const scenario: ViewerScenario = {
     assert.equal(await page.locator(`[data-select="${before}"]`).count(), 0);
     assert.equal(await count.textContent(), `${picked - 1} selected`);
     assert.equal(await page.locator(".rowerr").count(), picked - 1);
+    assert.ok((await clearance("first")) >= 0, "the toast covers the first lost row's reason");
+    await lastIsClear("lost rows");
     await page.unroute("**/api/collections/*");
 
     await writer.stop();
