@@ -99,6 +99,16 @@ The writer trusts any client on the tailnet, but defends against *websites* atta
 
 The MCP launcher fetches `/mcp/server.mjs` from the writer and **executes it** (D36). The trust root is the writer, reached over **tailnet HTTPS**, and the bundle is checked against `X-Waypoint-Content-SHA256`. That check guards against truncation, not tampering: the writer itself is trusted. The launcher warns on stderr when `WAYPOINT_URL` is plain HTTP to a host other than loopback or `*.ts.net`, unless the operator sets `WAYPOINT_MCP_ALLOW_HTTP=1`, accepting that the bundle it then executes crosses that network unprotected.
 
+## Local development (`pnpm dev`)
+
+`pnpm dev` (D95) runs the writer and the public reader in one process, with stand-ins for the cloud: a directory for the bucket, a push that does nothing for Turso Sync, and for the reader the writer's own open DB and files instead of a read-only token and a scoped bucket key. So rule 4 above, that the reader can't write, holds there only through the reader's code. That's acceptable because:
+
+- **Both listen on `127.0.0.1` only**, with no option to change it. As with any writer on loopback, every user and process on the machine can use it without a login.
+- **None of it ships.** It lives in `scripts/dev`, which no image, bundle or release contains, and the writer and the reader have no development switch.
+- **It can't pick up a real instance's settings.** Its config is built in code, and `WAYPOINT_*`, `TURSO_*`, `R2_*` and similar variables are removed from the server's environment, so a shell that sourced a real env file changes nothing.
+- **Its keys are its own.** The share token key and the raw capability key are generated per data directory, in `dev.json` (mode 600) under the gitignored `.dev/local`, which `.dockerignore` also keeps out of image builds.
+- **It only deletes what it made.** `--reset` refuses a directory without that `dev.json`, and one another `pnpm dev` is using.
+
 ## Deploy pipeline
 
 - **Who can merge.** Only trusted maintainers have write access to this repository and can merge to `main`; branch protection requires `ci-ok`. Everything below rests on that: a merge to `main` is what a release is built from, and a release is what instances deploy (an accepted risk, below). Contributions from everyone else arrive as fork PRs.
@@ -130,7 +140,7 @@ The MCP launcher fetches `/mcp/server.mjs` from the writer and **executes it** (
 
 ## Related decisions
 
-D1–D6, D20, D21, D23, D24, D26, D36, D37, D38, D40, D41, D49 (reversed), D50, D55, D56, D57, D58, D91, D93. See [decisions.md](decisions.md).
+D1–D6, D20, D21, D23, D24, D26, D36, D37, D38, D40, D41, D49 (reversed), D50, D55, D56, D57, D58, D91, D93, D95. See [decisions.md](decisions.md).
 
 ### Standalone reader deployment and version checks
 

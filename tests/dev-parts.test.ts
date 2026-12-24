@@ -1,0 +1,101 @@
+// The parts of `pnpm dev` that are awkward to reach through its process (dev-server.test.ts).
+import { spawn } from "node:child_process";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { text } from "node:stream/consumers";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { claimDevData } from "../scripts/dev/data.ts";
+import { FileBucket } from "../scripts/dev/file-bucket.ts";
+import { supervise } from "../scripts/dev/supervisor.ts";
+
+let scratch: string;
+beforeEach(async () => {
+  scratch = await mkdtemp(join(tmpdir(), "waypoint-dev-parts-"));
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+});
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await rm(scratch, { recursive: true, force: true });
+});
+
+describe("claimDevData", () => {
+  it("leaves a directory it didn't make alone, --reset or not", async () => {
+    await writeFile(join(scratch, "waypoint.db"), "real data");
+    for (const reset of [false, true])
+      await expect(claimDevData(scratch, { reset })).rejects.toThrow("left alone");
+    expect(await readdir(scratch)).toEqual(["waypoint.db"]);
+  });
+});
+
+/** A server that reports each start, then behaves as its source says. */
+async function supervised(source: string) {
+  const directory = join(scratch, "src");
+  const server = join(directory, "server.ts");
+  const starts = join(scratch, "starts");
+  await mkdir(directory);
+  await writeFile(server, source);
+  await writeFile(starts, "");
+  const stop = new AbortController();
+  const code = supervise(
+    () =>
+      spawn(process.execPath, [server, starts], { stdio: ["ignore", "ignore", "ignore", "ipc"] }),
+    [directory],
+    stop.signal,
+  );
+  const started = (times: number) =>
+    vi.waitFor(async () => expect(await readFile(starts, "utf8")).toBe("x".repeat(times)), 5000);
+  return { server, code, stop, started };
+}
+const bytes = (value: string) => new TextEncoder().encode(value);
+
+describe("supervise", () => {
+  const report = 'require("node:fs").appendFileSync(process.argv[2], "x");process.send("ready");';
+
+  it("restarts on a source change, and after a crash waits for the next one", async () => {
+    const { server, code, stop, started } = await supervised(report);
+    await started(1);
+    await writeFile(join(scratch, "src", "notes.txt"), "not source");
+    await writeFile(server, `${report}process.disconnect();`);
+    await started(2);
+    await vi.waitFor(() =>
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining("The server stopped")),
+    );
+    await writeFile(server, report);
+    await started(3);
+    stop.abort();
+    await code;
+  });
+
+  it("gives up with the exit code of a first start that fails", async () => {
+    const { code } = await supervised("process.exit(3)");
+    expect(await code).toBe(3);
+  });
+});
+
+describe("FileBucket", () => {
+  it("keeps its objects for the next instance and answers like the real bucket", async () => {
+    const options = { contentType: "text/plain", contentLength: 1 };
+    const bucket = new FileBucket(scratch);
+    expect(await bucket.list("")).toEqual([]);
+    await bucket.putIfAbsent("blobs/sha256/a", bytes("1"), options);
+    await bucket.putIfAbsent("blobs/sha256/a", bytes("2"), options);
+    await bucket.put("collections/b.json", bytes("1"));
+    await bucket.put("collections/b.json", bytes("2"));
+    const later = new FileBucket(scratch);
+    expect(await later.list("")).toEqual(["blobs/sha256/a", "collections/b.json"]);
+    expect(await text(await later.get("blobs/sha256/a"))).toBe("1");
+    expect(await text(await later.get("collections/b.json"))).toBe("2");
+    await later.delete("blobs/sha256/a");
+    await later.delete("blobs/sha256/a");
+    expect(await later.head("blobs/sha256/a")).toBe(false);
+    await expect(later.get("blobs/sha256/a")).rejects.toMatchObject({
+      status: 404,
+      code: "NoSuchKey",
+    });
+    await expect(later.put("../outside", bytes("1"))).rejects.toThrow("Invalid bucket key");
+  });
+});
