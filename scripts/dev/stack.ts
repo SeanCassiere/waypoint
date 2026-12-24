@@ -225,8 +225,9 @@ async function esbuilds(group: number): Promise<string[]> {
 }
 /**
  * Settles once Wrangler has lost the reader's port, or an esbuild: it would go on serving old code
- * without a word. It keeps both for as long as it runs, however often it reloads the Worker, whose
- * own workerd it does replace.
+ * without a word. This relies on Wrangler (4.176) keeping both for as long as it runs. When it
+ * reloads the Worker, it replaces only the Worker's own workerd. If an upgrade changes that, an
+ * ordinary edit would end the stack here.
  */
 async function breaksDown(group: number, port: number): Promise<void> {
   const seen = new Set<string>();
