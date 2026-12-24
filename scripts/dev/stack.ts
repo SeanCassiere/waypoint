@@ -343,7 +343,6 @@ async function run(
   ]);
 
   const { group } = programs.reader!;
-  if (!(await readerIsWhole(group, ports.reader))) throw stopped("reader");
   watchReader(group, ports.reader).catch((error: unknown) => ending.abort(error));
 
   const url = await openSample(root, writer, {
@@ -356,6 +355,8 @@ async function run(
     return "unavailable, see the error above";
   });
   ending.signal.throwIfAborted();
+  // Not left to the watch, which looks once a second.
+  if (!(await readerIsWhole(group, ports.reader))) throw stopped("reader");
   console.log(
     `\n  Writer      ${writer}\n  Reader      ${reader}\n  Share link  ${url ?? "none: share a collection from the writer"}\n`,
   );

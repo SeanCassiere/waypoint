@@ -120,6 +120,7 @@ describe("pnpm dev:stack", () => {
         process.kill(victim, signal);
         expect(await again.exited).toBe(1);
         expect(again.output()).toContain("stopped, so everything else does too");
+        expect(again.output().includes("Share link")).toBe(when === "once it's ready");
         expect(processes().filter(({ group }) => groups.includes(group))).toEqual([]);
         await portsAreFree();
       }

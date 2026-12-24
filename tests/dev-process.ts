@@ -7,9 +7,10 @@ import { fileURLToPath } from "node:url";
 
 let ports = 0;
 /**
- * A free port that no test running at the same time is given: each process has its own 16, from
- * 11000 to 31999. The system's own choice (port 0) comes from the range it also uses for outgoing
- * connections, so something else can take it before, or between, the starts that need it.
+ * A free port that tests running at the same time aren't given: processes started close together
+ * have 16 each to themselves, from 11000 to 31999. The system's own choice (port 0) comes from the
+ * range it also uses for outgoing connections, so something else can take it before, or between,
+ * the starts that need it.
  */
 export async function freePort(): Promise<number> {
   const port = 11_000 + ((process.pid * 16 + ports++) % 21_000);
