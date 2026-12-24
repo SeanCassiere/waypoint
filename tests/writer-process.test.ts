@@ -83,7 +83,8 @@ describe("writer process", () => {
             return false;
           }
         },
-        80,
+        // Usually well under a second, but other tests start whole stacks at the same time.
+        400,
         25,
       );
       if (!ready) throw new Error("Child writer did not start");

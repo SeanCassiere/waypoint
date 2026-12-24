@@ -107,7 +107,16 @@ The MCP launcher fetches `/mcp/server.mjs` from the writer and **executes it** (
 - **None of it ships.** It lives in `scripts/dev`, which no image, bundle or release contains, and the writer and the reader have no development switch.
 - **It can't pick up a real instance's settings.** Its config is built in code, and `WAYPOINT_*`, `TURSO_*`, `R2_*` and similar variables are removed from the server's environment, so a shell that sourced a real env file changes nothing.
 - **Its keys are its own.** The share token key and the raw capability key are generated per data directory, in `dev.json` (mode 600) under the gitignored `.dev/local`, which `.dockerignore` also keeps out of image builds.
-- **It only deletes what it made.** `--reset` removes the server's two directories, `writer` and `bucket`, and only next to a `dev.json` that `pnpm dev` wrote. It refuses while another `pnpm dev` is using them, and `pnpm dev` won't start if there's a symbolic or hard link directly in the data directory or its `writer` directory, which could lead its writes elsewhere. It checks only those two levels, and only when `pnpm dev` starts, not when it restarts the server.
+- **It only deletes what it made.** `--reset` removes the server's two directories, `writer` and `bucket`, and only next to a `dev.json` that `pnpm dev` wrote. It refuses while another `pnpm dev` is using them, and `pnpm dev` won't start if there's a symbolic or hard link directly in the data directory or in one of the server's directories, which could lead its writes elsewhere. It checks only those two levels, and only when `pnpm dev` starts, not when it restarts the server.
+
+### The closer-to-production stack (`pnpm dev:stack`)
+
+`pnpm dev:stack` (D96) runs the built writer with sync on and the reader's Worker under Wrangler, so these are the real cloud clients, pointed at local programs: `tursodb`, a translator in front of it for the reader, and a directory served as a bucket. The points above hold for it too, with its data in `.dev/stack`, plus:
+
+- **The stand-ins check nothing.** They accept any token and any signature, and the reader's "read-only" credentials could write. So the stack says nothing about permissions: rule 4's token scopes can only be tested against the real services. Any user or process on the machine can read and change its data.
+- **Every program listens on `127.0.0.1` and gets only `127.0.0.1` URLs**, built in code with no option to change the host.
+- **No setting of the shell reaches a program.** Each environment is built from an allowlist (`PATH`, `TMPDIR` and a few terminal variables) plus the stack's own values, rather than by removing known names. Wrangler gets a home directory inside the data directory, so it never sees a contributor's Cloudflare login, and an explicit `--env-file` (mode 600), which keeps it from loading a `.dev.vars` or `.env` in `apps/reader`. Its usage statistics, error reports and update check are off.
+- **`tursodb` is downloaded only by running `scripts/fetch-tursodb.sh`**, which pins the version and each platform's SHA-256. `TURSODB_BIN` runs whatever it names.
 
 ## Deploy pipeline
 
@@ -140,7 +149,7 @@ The MCP launcher fetches `/mcp/server.mjs` from the writer and **executes it** (
 
 ## Related decisions
 
-D1–D6, D20, D21, D23, D24, D26, D36, D37, D38, D40, D41, D49 (reversed), D50, D55, D56, D57, D58, D91, D93, D95. See [decisions.md](decisions.md).
+D1–D6, D20, D21, D23, D24, D26, D36, D37, D38, D40, D41, D49 (reversed), D50, D55, D56, D57, D58, D91, D93, D95, D96. See [decisions.md](decisions.md).
 
 ### Standalone reader deployment and version checks
 

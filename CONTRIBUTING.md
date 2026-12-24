@@ -33,6 +33,29 @@ from the writer and its link works too; revoke it and the reader answers 404 wit
   and Windows x64. So it can't run on an Intel Mac. It's used and tested on Linux x64; macOS arm64
   and Windows are untested.
 
+**When you change sync, storage or the Worker**, use `pnpm dev:stack` as well. It's closer to
+production: the built writer with real Turso Sync, and the reader's Worker under Wrangler, each
+talking to local programs that stand in for Turso and the bucket. It still needs no cloud account
+and no Docker.
+
+```bash
+bash scripts/fetch-tursodb.sh   # once: Turso's local sync server, into .tools/
+pnpm dev:stack                  # writer http://127.0.0.1:7440, reader http://127.0.0.1:7441
+```
+
+- Its data is in `.dev/stack`, apart from `pnpm dev`'s, and survives restarts. `--reset` deletes it.
+  `--port`, `--reader-port` and `--turso-port` (7442) choose other ports.
+- Wrangler reloads the Worker when `apps/reader/src` changes. Nothing else is watched: after a change
+  to the writer or a shared package, stop it and run it again, which rebuilds them.
+- If the writer, `tursodb` or Wrangler stops, the whole stack does. What Wrangler starts itself is
+  Wrangler's to look after: if Wrangler reports that the Workers runtime crashed and the Worker stops
+  responding, restart `pnpm dev:stack`.
+- `no such table: turso_sync_last_change_id` from `tursodb` on the first start is harmless.
+- **It can't catch permission mistakes.** The stand-ins accept any token or signature, so a reader
+  that tried to write, or a wrong credential, would only fail against the real services.
+- It runs on Linux x64 and arm64 and on macOS arm64, but has only been tested on Linux x64.
+- CI runs it too (`tests/dev-stack.test.ts`, skipped without `TURSODB_BIN`).
+
 Before you open a PR:
 
 ```bash
@@ -40,10 +63,11 @@ pnpm check      # format check, type-aware lint, typecheck, third-party notices,
 pnpm build      # every package (tsdown, esbuild, Wrangler's dry run for the reader)
 ```
 
-- **Sync tests** need a local Turso sync server. On Linux x64:
+- **Sync tests** need a local Turso sync server (Linux x64 or arm64, or macOS arm64). They're skipped
+  unless `TURSODB_BIN` is set, for example on Linux x64:
 
   ```bash
-  bash scripts/fetch-tursodb.sh
+  bash scripts/fetch-tursodb.sh   # prints the export line for your machine
   export TURSODB_BIN=$PWD/.tools/turso_cli-x86_64-unknown-linux-gnu/tursodb
   ```
 

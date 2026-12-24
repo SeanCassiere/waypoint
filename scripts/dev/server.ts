@@ -2,16 +2,16 @@
 // public reader over it. Everything is configured here, never from the environment.
 // Usage: server.ts <data-dir> <port> <reader-port>
 import { once } from "node:events";
-import { setTimeout as delay } from "node:timers/promises";
 
 import { BlobStore } from "../../apps/writer/src/blob-store.ts";
 import type { SyncClient } from "../../apps/writer/src/db.ts";
 import { startWriter, type RunningWriter } from "../../apps/writer/src/serve.ts";
 import { parseShareTokenKey } from "../../packages/core/src/index.ts";
-import { bucketDirectory, readState, writerDirectory, writeState } from "./data.ts";
+import { bucketDirectory, readState, writerDirectory } from "./data.ts";
 import { FileBucket } from "./file-bucket.ts";
+import { listenError } from "./ports.ts";
 import { startReader, type RunningReader } from "./reader.ts";
-import { sampleLink, seed } from "./seed.ts";
+import { openSample } from "./seed.ts";
 
 const stopping = new AbortController();
 const stop = (): void => stopping.abort();
@@ -42,30 +42,8 @@ async function listens(what: string, flag: string, at: number, listening: Promis
   try {
     await listening;
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "EADDRINUSE")
-      throw new Error(
-        `Port ${at} is taken, so the ${what} can't start. Stop what's using it (another pnpm dev?) or choose another with ${flag} <n>.`,
-        { cause: error },
-      );
-    throw error;
+    throw listenError(what, flag, at, error);
   }
-}
-
-/** Adds the sample content to a new directory; returns a share URL that opens, if there is one. */
-async function sample(seeded: boolean): Promise<string | undefined> {
-  if (!seeded) {
-    await seed(origin);
-    await writeState(root, { ...(await readState(root)), seeded: true });
-  }
-  const url = await sampleLink(origin);
-  if (!url) return undefined;
-  // A new link opens once its collection has committed.
-  for (let tries = 0; tries < 100 && !stopping.signal.aborted; tries++) {
-    if ((await fetch(url)).ok) return url;
-    await delay(100);
-  }
-  if (stopping.signal.aborted) return undefined;
-  throw new Error(`${url} doesn't open in the reader`);
 }
 
 let writer: RunningWriter | undefined;
@@ -88,19 +66,21 @@ try {
     },
     { cloud: { bucket: new FileBucket(bucketDirectory(root)), syncClient } },
   );
-  await listens("writer", "--port", port, writer.listening);
+  await listens("writer", "port", port, writer.listening);
   reader = startReader({
     waypoint: writer.waypoint,
     blobs: new BlobStore(writerDirectory(root), MAX_BLOB_BYTES),
     rawCapKey: state.rawCapKey,
     port: readerPort,
   });
-  await listens("reader", "--reader-port", readerPort, reader.listening);
-  const url = await sample(state.seeded).catch((error: unknown) => {
-    // The servers are still worth having: this may be the bug being worked on.
-    console.error("The sample content failed:", error);
-    return "unavailable, see the error above";
-  });
+  await listens("reader", "reader-port", readerPort, reader.listening);
+  const url = await openSample(root, origin, { signal: stopping.signal }).catch(
+    (error: unknown) => {
+      // The servers are still worth having: this may be the bug being worked on.
+      console.error("The sample content failed:", error);
+      return "unavailable, see the error above";
+    },
+  );
   if (!stopping.signal.aborted) {
     console.log(
       `\n  Writer      ${origin}\n  Reader      ${readerOrigin}\n  Share link  ${url ?? "none: share a collection from the writer"}\n`,

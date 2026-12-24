@@ -13,8 +13,10 @@
       "inputs": ["src/**", "viewer.build.ts", "package.json"],
       "outputs": ["dist/viewer/**"]
     },
+    // The sync tests run the tursodb that fetch-tursodb.sh pins.
     "test": {
-      "dependsOn": ["$TURBO_EXTENDS$", "build:viewer"]
+      "dependsOn": ["$TURBO_EXTENDS$", "build:viewer"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/fetch-tursodb.sh"]
     },
     "test:timing": {
       "dependsOn": ["$TURBO_EXTENDS$", "build:viewer"]

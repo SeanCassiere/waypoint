@@ -12,6 +12,7 @@ import { parseArgs } from "node:util";
 
 import { buildAssets, VIEWER_ASSETS } from "./assets.ts";
 import { claimDevData, isInside } from "./data.ts";
+import { parsePort } from "./ports.ts";
 import { supervise } from "./supervisor.ts";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
@@ -45,12 +46,7 @@ function options() {
       help: { type: "boolean", default: false },
     },
   });
-  const port = (name: "port" | "reader-port"): string => {
-    const text = values[name];
-    if (!/^\d+$/.test(text) || Number(text) < 1 || Number(text) > 65535)
-      throw new Error(`--${name} must be a port from 1 to 65535`);
-    return String(Number(text));
-  };
+  const port = (name: "port" | "reader-port") => String(parsePort(name, values[name]));
   const parsed = {
     port: port("port"),
     readerPort: port("reader-port"),
