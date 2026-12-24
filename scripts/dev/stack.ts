@@ -110,7 +110,7 @@ const STOPPED = "stopped by a signal";
 
 /**
  * Wrangler outlives the programs it starts. When workerd crashes it says this and starts another
- * one, which may never answer. Of the rest it says nothing (`breaksDown` notices).
+ * one, which may never answer. Of the rest it says nothing (`readerIsWhole` notices).
  */
 const RUNTIME_CRASHED = "The Workers runtime crashed";
 const stopped = (name: string): Error => new Error(`${name} stopped, so everything else does too`);
@@ -213,34 +213,28 @@ const listens = (port: number): Promise<boolean> =>
     );
     socket.once("connect", () => socket.destroy());
   });
-/** The process IDs of Wrangler's esbuilds, which bundle the Worker when its source changes. */
-async function esbuilds(group: number): Promise<string[]> {
-  const { stdout } = await promisify(execFile)("ps", ["-A", "-o", "pgid=,pid=,comm="], {
+/**
+ * How many esbuilds Wrangler (4.176) runs, from before the Worker first answers until it stops. If
+ * an upgrade changes that, the stack no longer starts: correct this.
+ */
+const ESBUILDS = 2;
+/**
+ * Whether Wrangler still has the reader's port and its esbuilds. Without those it would go on
+ * serving old code without a word. Reloading the Worker replaces neither.
+ */
+async function readerIsWhole(group: number, port: number): Promise<boolean> {
+  const { stdout } = await promisify(execFile)("ps", ["-A", "-o", "pgid=,comm="], {
     env: inherited,
   });
-  return stdout.split("\n").flatMap((line) => {
-    const [pgid, pid, command = ""] = line.trim().split(/\s+/);
-    return pid && pgid === String(group) && command.endsWith("esbuild") ? [pid] : [];
+  const esbuilds = stdout.split("\n").filter((line) => {
+    const [pgid, command = ""] = line.trim().split(/\s+/);
+    return pgid === String(group) && command.endsWith("esbuild");
   });
+  return esbuilds.length >= ESBUILDS && (await listens(port));
 }
-/**
- * Settles once Wrangler has lost the reader's port, or an esbuild: it would go on serving old code
- * without a word. This relies on Wrangler (4.176) keeping both for as long as it runs. When it
- * reloads the Worker, it replaces only the Worker's own workerd. If an upgrade changes that, an
- * ordinary edit would end the stack here.
- */
-async function breaksDown(group: number, port: number): Promise<void> {
-  const seen = new Set<string>();
-  let listened = false;
-  // Often while Wrangler starts, to see each of them soon after it appears.
-  for (let checks = 0; ; checks++) {
-    const now = await esbuilds(group);
-    for (const pid of now) seen.add(pid);
-    const listening = await listens(port);
-    if (now.length < seen.size || (listened && !listening)) return;
-    listened = listening;
-    await delay(checks < 100 ? 100 : 1000);
-  }
+async function watchReader(group: number, port: number): Promise<void> {
+  while (await readerIsWhole(group, port)) await delay(1000);
+  throw stopped("reader");
 }
 
 /** Serves a stand-in from this process, on any free port. */
@@ -343,14 +337,14 @@ async function run(
       CLOUDFLARE_CF_FETCH_ENABLED: "false",
     },
   );
-  breaksDown(programs.reader!.group, ports.reader).then(
-    () => ending.abort(stopped("reader")),
-    (error: unknown) => ending.abort(error),
-  );
   await Promise.all([
     answers("writer", `${writer}/api/status`, true),
     answers("reader", `${reader}/healthz`, true),
   ]);
+
+  const { group } = programs.reader!;
+  if (!(await readerIsWhole(group, ports.reader))) throw stopped("reader");
+  watchReader(group, ports.reader).catch((error: unknown) => ending.abort(error));
 
   const url = await openSample(root, writer, {
     signal: ending.signal,

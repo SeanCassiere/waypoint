@@ -7,7 +7,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -105,19 +104,19 @@ describe("pnpm dev:stack", () => {
             const leaders = before
               .filter(({ pid, parent, group }) => parent === again.child.pid && pid === group)
               .map(({ pid }) => pid);
-            // The older workerd has the reader's port, and the older esbuild watches its source.
-            const [oldest] = before
+            const found = before
               .filter(({ group, command }) => leaders.includes(group) && command.endsWith(program))
               .map(({ pid }) => pid)
               .toSorted((one, other) => one - other);
             expect(leaders).toHaveLength(3);
-            if (!oldest) throw new Error(`${program} isn't running`);
-            return { groups: leaders, victim: oldest };
+            // The older workerd has the reader's port, and the older esbuild watches its source.
+            // The newer one appears just before the reader first answers.
+            const chosen = when === "while it starts" ? found[1] : found[0];
+            if (!chosen) throw new Error(`${program} isn't running`);
+            return { groups: leaders, victim: chosen };
           },
-          { timeout: 20_000, interval: 50 },
+          { timeout: 20_000, interval: 20 },
         );
-        // The stack looks every 100 ms while it starts.
-        if (when === "while it starts") await delay(300);
         process.kill(victim, signal);
         expect(await again.exited).toBe(1);
         expect(again.output()).toContain("stopped, so everything else does too");
