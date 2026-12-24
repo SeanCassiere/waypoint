@@ -79,6 +79,8 @@ try {
     process.on("SIGTERM", shutdown);
     // A writer that can't listen is of no use: end now, without waiting for its loops.
     writer.listening.catch((error: unknown) => {
+      // Stopped before it listened: the shutdown decides the exit code.
+      if (shuttingDown) return;
       console.error(error instanceof Error ? error.stack : "Could not listen");
       process.exit(1);
     });

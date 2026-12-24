@@ -24,6 +24,7 @@ export interface WriterDeps {
    * revisions commit, links become active and /status reports sync as on. The two come together
    * because neither works alone: commits need the bucket, and links need the client's pushes.
    * A `LocalSyncClient` is refused: it's how the viewer recognizes sync off.
+   * Nothing checks the client's environment, so it sets `verified` itself (/status shows it).
    */
   cloud?: { bucket: Bucket; syncClient: SyncClient };
 }
@@ -36,13 +37,15 @@ export interface RunningWriter {
   readonly waypoint: Db;
   /**
    * Resolves with the bound address once the server accepts connections; rejects if it can't
-   * listen (a taken port). The writer's loops already run by then, so `stop()` it either way.
+   * listen (a taken port) or is stopped first. The writer's loops already run by then, so `stop()`
+   * it either way.
    */
   readonly listening: Promise<AddressInfo>;
   /**
    * Graceful stop: refuses new work, closes every connection, waits for work in flight, closes
    * the databases and gives up the data directory. Repeated calls share one stop. It has no time
-   * limit; a caller that needs one sets its own.
+   * limit; a caller that needs one sets its own. If it rejects, work may still be running, so the
+   * data directory stays held until the process exits.
    */
   readonly stop: () => Promise<void>;
 }
@@ -178,11 +181,14 @@ async function run(config: Config, deps: WriterDeps, store: WriterStore): Promis
   });
   // `once` also rejects on "error", and stops listening for both when either comes: an error after
   // startup is still an uncaught one.
-  const listening = once(server, "listening").then((): AddressInfo => {
-    const address = server.address();
-    if (!address || typeof address === "string") throw new Error("The writer has no TCP address");
-    return address;
-  });
+  // Closing a server that isn't listening yet emits neither, hence the signal.
+  const listening = once(server, "listening", { signal: shutdownController.signal }).then(
+    (): AddressInfo => {
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("The writer has no TCP address");
+      return address;
+    },
+  );
   // Nothing above starts any work, so a failure up to here only has the store to close.
   if (committer) {
     ingest.committer = committer;
@@ -194,6 +200,8 @@ async function run(config: Config, deps: WriterDeps, store: WriterStore): Promis
   backfill.start();
 
   const stop = async (): Promise<void> => {
+    // Stopping may reject `listening`, which a caller that is stopping needn't be waiting for.
+    listening.catch(() => undefined);
     shutdownController.abort();
     backfill.stop();
     committer?.stop();

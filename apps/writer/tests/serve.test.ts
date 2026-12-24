@@ -158,6 +158,14 @@ describe("startWriter", () => {
     }
   });
 
+  it("settles `listening` when it's stopped before the server listens", async () => {
+    const writer = await startWriter(config());
+    const stopping = writer.stop();
+    await expect(writer.listening).rejects.toMatchObject({ name: "AbortError" });
+    await stopping;
+    expect(await readdir(dir)).not.toContain(OWNER_FILE);
+  });
+
   it("frees the data directory when startup fails", async () => {
     await (await startWriter(config())).stop();
     await expect(startWriter({ ...config(), environment: "prod" })).rejects.toThrow(
