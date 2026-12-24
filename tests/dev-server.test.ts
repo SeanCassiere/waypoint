@@ -1,7 +1,5 @@
-// `pnpm dev` as a process (scripts/dev/main.ts, without the package script's viewer build, which
-// turbo runs before these tests): the whole share flow, restarts, --reset and inherited settings.
-import { spawn, type ChildProcess } from "node:child_process";
-import { once } from "node:events";
+// `pnpm dev` as a process (scripts/dev/main.ts): the whole share flow, restarts, --reset and
+// inherited settings.
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -12,73 +10,35 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { type DevProcess, FOREIGN_SETTINGS, freePort, startDev, stopDev } from "./dev-process.ts";
 import { checkShareFlow } from "./share-flow.ts";
 
-const main = fileURLToPath(new URL("../scripts/dev/main.ts", import.meta.url));
 const Titles = z.object({ collections: z.array(z.object({ title: z.string() })) });
 
 let scratch: string;
 let dataDir: string;
 let ports: { writer: number; reader: number };
-let running: Set<ChildProcess>;
+let running: DevProcess[];
 
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  if (!address || typeof address === "string") throw new Error("No port");
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return address.port;
-}
 beforeEach(async () => {
   scratch = await mkdtemp(join(tmpdir(), "waypoint-dev-"));
   dataDir = join(scratch, "local");
   ports = { writer: await freePort(), reader: await freePort() };
-  running = new Set();
+  running = [];
 });
 afterEach(async () => {
-  await Promise.all([...running].map(stop));
+  await Promise.all(running.map(stopDev));
   await rm(scratch, { recursive: true, force: true });
 });
 
-function run(args: string[] = [], env: NodeJS.ProcessEnv = {}, at = ports) {
-  const child = spawn(
-    process.execPath,
-    [
-      "--conditions=@waypoint/source",
-      main,
-      `--data-dir=${dataDir}`,
-      `--port=${at.writer}`,
-      `--reader-port=${at.reader}`,
-      ...args,
-    ],
-    { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] },
+function run(args: string[] = [], env: NodeJS.ProcessEnv = {}, at = ports): DevProcess {
+  const started = startDev(
+    "main.ts",
+    [`--data-dir=${dataDir}`, `--port=${at.writer}`, `--reader-port=${at.reader}`, ...args],
+    env,
   );
-  running.add(child);
-  let output = "";
-  const exited = once(child, "exit").then(([code]: unknown[]) => {
-    running.delete(child);
-    return code;
-  });
-  /** The share URL it prints once it's ready. */
-  const ready = new Promise<string>((resolve, reject) => {
-    const read = (chunk: Buffer): void => {
-      output += chunk.toString();
-      const url = /Share link\s+(http\S+)/.exec(output)?.[1];
-      if (url) resolve(url);
-    };
-    child.stdout.on("data", read);
-    child.stderr.on("data", read);
-    void exited.then((code) => reject(new Error(`exited with ${String(code)}:\n${output}`)));
-  });
-  // Runs that are meant to fail never look at it.
-  ready.catch(() => undefined);
-  return { child, ready, exited, output: () => output };
-}
-async function stop(child: ChildProcess): Promise<unknown> {
-  const exited = once(child, "exit");
-  child.kill("SIGTERM");
-  return (await exited)[0];
+  running.push(started);
+  return started;
 }
 const origins = () => ({
   writer: `http://127.0.0.1:${ports.writer}`,
@@ -94,22 +54,8 @@ describe("pnpm dev", () => {
   it("shares and revokes, whatever settings the shell exported", async () => {
     const elsewhere = join(scratch, "elsewhere");
     const { ready, output } = run([], {
-      WAYPOINT_ENV: "prod",
-      WAYPOINT_SYNC: "on",
-      WAYPOINT_HOST: "0.0.0.0",
-      WAYPOINT_PORT: "1",
+      ...FOREIGN_SETTINGS,
       WAYPOINT_DATA_DIR: elsewhere,
-      WAYPOINT_BASE_URL: "https://writer.example.test",
-      WAYPOINT_PUBLIC_BASE_URL: "https://reader.example.test",
-      WAYPOINT_SHARE_TOKEN_KEY: "not a key",
-      WAYPOINT_S3_ENDPOINT: "https://bucket.example.test",
-      TURSO_DATABASE_URL: "https://db.example.test",
-      TURSO_AUTH_TOKEN: "x",
-      R2_ACCOUNT_ID: "x",
-      R2_ACCESS_KEY_ID: "x",
-      R2_SECRET_ACCESS_KEY: "x",
-      R2_BUCKET: "x",
-      RAW_CAP_KEY: "not a key",
     });
     const sample = await ready;
     expect(new URL(sample).origin).toBe(origins().reader);
@@ -134,13 +80,13 @@ describe("pnpm dev", () => {
     expect(await second.exited).toBe(1);
     expect(second.output()).toContain("already owned by process");
     expect((await fetch(sample)).status).toBe(200);
-    expect(await stop(first.child)).toBe(0);
+    expect(await stopDev(first)).toBe(0);
 
     const again = run();
     expect(await again.ready).toBe(sample);
     expect(await titles()).toEqual(seeded);
     expect(await keys()).toEqual(before);
-    expect(await stop(again.child)).toBe(0);
+    expect(await stopDev(again)).toBe(0);
 
     const neighbour = join(scratch, "neighbour");
     await writeFile(neighbour, "kept");

@@ -5,8 +5,10 @@
     // Cross-package tests from source, plus checks of built artifacts: the MCP bundles and
     // tarball (real-writer), the writer process (writer-process), the bundled renderer and the
     // packages the reader bundle inlines and their dependency types (inlined-packages).
-    // Also check the reader schema, hosted workflow runners and `pnpm dev` (scripts/dev, from
-    // source with the viewer assets the writer's build includes).
+    // Also check the reader schema, hosted workflow runners, `pnpm dev` (scripts/dev, from
+    // source with the viewer assets the writer's build includes) and `pnpm dev:stack` (the built
+    // writer, the Worker, whose source and wrangler.jsonc are inputs of the reader's build, and
+    // the tursodb that fetch-tursodb.sh pins).
     "test": {
       "dependsOn": [
         "$TURBO_EXTENDS$",
@@ -19,6 +21,7 @@
         "$TURBO_ROOT$/scripts/inlined-packages.json",
         "$TURBO_ROOT$/scripts/check-hosted-runners.ts",
         "$TURBO_ROOT$/scripts/dev/**",
+        "$TURBO_ROOT$/scripts/fetch-tursodb.sh",
         "$TURBO_ROOT$/.github/workflows/**",
         "$TURBO_ROOT$/apps/*/package.json",
         "$TURBO_ROOT$/packages/*/package.json",

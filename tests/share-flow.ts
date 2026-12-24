@@ -7,7 +7,12 @@ const Created = z.object({ collection_id: z.string() });
 const Shared = z.object({ share_link: z.object({ id: z.string() }), url: z.string() });
 
 /** Asks until the answer has this status, or fails after `withinMs`. */
-async function eventually(url: string, status: number, withinMs: number): Promise<Response> {
+async function eventually(
+  url: string,
+  status: number,
+  withinMs: number,
+  pollMs: number,
+): Promise<Response> {
   const deadline = Date.now() + withinMs;
   for (;;) {
     const response = await fetch(url);
@@ -15,7 +20,7 @@ async function eventually(url: string, status: number, withinMs: number): Promis
     await response.body?.cancel();
     if (Date.now() > deadline)
       assert.fail(`${url} still answers ${response.status}, not ${status}, after ${withinMs} ms`);
-    await delay(100);
+    await delay(pollMs);
   }
 }
 
@@ -30,6 +35,7 @@ export async function checkShareFlow({
   reader,
   opensWithinMs = 10_000,
   revokedWithinMs = 10_000,
+  pollMs = 100,
 }: {
   writer: string;
   reader: string;
@@ -37,6 +43,8 @@ export async function checkShareFlow({
   opensWithinMs?: number;
   /** Allows for the reader's 5 s link cache, and for the push where there is one. */
   revokedWithinMs?: number;
+  /** The Worker blocks an address for a minute after 30 denials, so poll that one slowly. */
+  pollMs?: number;
 }): Promise<void> {
   const text = `Shared at ${Date.now()}`;
   const form = new FormData();
@@ -57,7 +65,7 @@ export async function checkShareFlow({
   const { share_link: link, url } = Shared.parse(await share.json());
   assert.equal(new URL(url).origin, new URL(reader).origin, "the share URL points at the reader");
 
-  const page = await (await eventually(url, 200, opensWithinMs)).text();
+  const page = await (await eventually(url, 200, opensWithinMs, pollMs)).text();
   const frame = /<iframe[^>]*\ssrc="([^"]+)"/.exec(page)?.[1];
   assert.ok(frame, "the page frames the file");
   const content = new URL(frame, url).href;
@@ -69,6 +77,6 @@ export async function checkShareFlow({
 
   const revoke = await post(`/api/share-links/${link.id}/revoke`);
   assert.equal(revoke.status, 200, "the writer revokes the link");
-  await eventually(url, 404, revokedWithinMs);
-  await eventually(content, 404, revokedWithinMs);
+  await eventually(url, 404, revokedWithinMs, pollMs);
+  await eventually(content, 404, revokedWithinMs, pollMs);
 }

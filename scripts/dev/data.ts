@@ -1,5 +1,6 @@
-// `pnpm dev`'s data directory: `dev.json` (its generated keys), `writer/` (the writer's own data
-// directory) and `bucket/` (the stand-in bucket).
+// The data directory of `pnpm dev` or `pnpm dev:stack`: `dev.json` (its generated keys), `writer/`
+// (the writer's own data directory), `bucket/` (the stand-in bucket) and, for `pnpm dev:stack`,
+// `turso/` (the local sync server's database) and `reader/` (Wrangler's state and settings).
 import { randomBytes, randomUUID } from "node:crypto";
 import { lstat, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
@@ -10,8 +11,21 @@ const hasCode = (error: unknown, code: string): boolean =>
   error instanceof Error && "code" in error && error.code === code;
 
 const STATE_FILE = "dev.json";
-/** In `dev.json`, so another program's file of that name isn't taken for ours. */
-const CREATED_BY = "waypoint pnpm dev";
+/**
+ * A command with data directories of its own. `dev.json` names it, so another program's file of
+ * that name, or the other command's, isn't taken for its own.
+ */
+export interface DataOwner {
+  command: string;
+  /** What it keeps in there, which `--reset` deletes. */
+  directories: string[];
+}
+export const DEV: DataOwner = { command: "pnpm dev", directories: ["writer", "bucket"] };
+export const DEV_STACK: DataOwner = {
+  command: "pnpm dev:stack",
+  directories: ["writer", "bucket", "turso", "reader"],
+};
+const createdBy = ({ command }: DataOwner): string => `waypoint ${command}`;
 /** 32 bytes as base64url. */
 const KEY = /^[A-Za-z0-9_-]{43}$/;
 /** The lock, which a first run stopped before it wrote `dev.json` leaves behind. */
@@ -44,7 +58,7 @@ export async function isInside(path: string, directory: string): Promise<boolean
 export const writerDirectory = (root: string): string => join(root, "writer");
 export const bucketDirectory = (root: string): string => join(root, "bucket");
 
-export async function readState(root: string): Promise<DevState> {
+export async function readState(root: string, owner = DEV): Promise<DevState> {
   let value: unknown;
   try {
     value = JSON.parse(await readFile(join(root, STATE_FILE), "utf8"));
@@ -54,14 +68,14 @@ export async function readState(root: string): Promise<DevState> {
   if (
     !value ||
     typeof value !== "object" ||
-    !("createdBy" in value && value.createdBy === CREATED_BY) ||
+    !("createdBy" in value && value.createdBy === createdBy(owner)) ||
     !("shareTokenKey" in value && typeof value.shareTokenKey === "string") ||
     !("rawCapKey" in value && typeof value.rawCapKey === "string") ||
     !(KEY.test(value.shareTokenKey) && KEY.test(value.rawCapKey)) ||
     !("seeded" in value && typeof value.seeded === "boolean")
   )
     throw new Error(
-      `${join(root, STATE_FILE)} isn't pnpm dev's, or is damaged, so ${root} is left alone. If it's a pnpm dev directory, delete it yourself to start afresh`,
+      `${join(root, STATE_FILE)} isn't ${owner.command}'s, or is damaged, so ${root} is left alone. If it's a ${owner.command} directory, delete it yourself to start afresh`,
     );
   return {
     shareTokenKey: value.shareTokenKey,
@@ -70,15 +84,13 @@ export async function readState(root: string): Promise<DevState> {
   };
 }
 
-export async function writeState(root: string, state: DevState): Promise<void> {
+export async function writeState(root: string, state: DevState, owner = DEV): Promise<void> {
   const path = join(root, STATE_FILE);
   // Always a new file (`wx`): an existing one would keep its own mode, or be a link elsewhere.
   const temporary = `${path}.${randomUUID()}`;
   try {
-    await writeFile(temporary, `${JSON.stringify({ createdBy: CREATED_BY, ...state })}\n`, {
-      flag: "wx",
-      mode: 0o600,
-    });
+    const value = { createdBy: createdBy(owner), ...state };
+    await writeFile(temporary, `${JSON.stringify(value)}\n`, { flag: "wx", mode: 0o600 });
     await rename(temporary, path);
   } finally {
     await rm(temporary, { force: true });
@@ -92,8 +104,8 @@ const newState = (): DevState => ({
 });
 
 /**
- * What's in a directory, or nothing if there isn't one. Refuses links, hard ones too: `pnpm dev`
- * makes none, and writing or deleting through one would reach files outside its directory.
+ * What's in a directory, or nothing if there isn't one. Refuses links, hard ones too: neither
+ * command makes any, and writing or deleting through one would reach files outside its directory.
  */
 async function names(directory: string): Promise<string[]> {
   let found: string[];
@@ -113,35 +125,35 @@ async function names(directory: string): Promise<string[]> {
 
 /**
  * Takes the directory for this process until the returned function runs, creating it, or with
- * `reset` emptying it. Refuses a directory `pnpm dev` didn't make, so a mistyped `--data-dir`
- * can't change or delete anything else, and one another `pnpm dev` is using.
+ * `reset` emptying it. Refuses a directory its `owner` didn't make, so a mistyped `--data-dir`
+ * can't change or delete anything else, and one that's in use.
  */
 export async function claimDevData(
   root: string,
-  { reset = false }: { reset?: boolean } = {},
+  { reset = false, owner = DEV }: { reset?: boolean; owner?: DataOwner } = {},
 ): Promise<() => Promise<void>> {
   const found = await names(root);
   const existing = found.includes(STATE_FILE);
   if (!existing && found.some((name) => !LOCK.test(name)))
     throw new Error(
-      `${root} holds something other than pnpm dev's data, so it's left alone. If a first pnpm dev was cut short there, delete it yourself`,
+      `${root} holds something other than ${owner.command}'s data, so it's left alone. If a first ${owner.command} was cut short there, delete it yourself`,
     );
   // Another program may have a dev.json too, so its contents have to be ours as well.
-  if (existing) await readState(root);
-  await names(writerDirectory(root));
-  const release = await ownDataDirectory(root, "pnpm dev");
+  if (existing) await readState(root, owner);
+  for (const name of owner.directories) await names(join(root, name));
+  const release = await ownDataDirectory(root, owner.command);
   try {
-    if (!existing) await writeState(root, newState());
-    // A server whose `pnpm dev` was killed may still hold the writer's own directory.
+    if (!existing) await writeState(root, newState(), owner);
+    // A server whose starter was killed may still hold the writer's own directory.
     await (
-      await ownDataDirectory(writerDirectory(root), "pnpm dev")
+      await ownDataDirectory(writerDirectory(root), owner.command)
     )();
     if (reset && existing) {
       // The state first: if this is interrupted, the next start still adds the sample content.
-      await writeState(root, newState());
+      await writeState(root, newState(), owner);
       // Only what a server writes, whatever else is in there.
-      for (const directory of [writerDirectory(root), bucketDirectory(root)])
-        await rm(directory, { recursive: true, force: true });
+      for (const name of owner.directories)
+        await rm(join(root, name), { recursive: true, force: true });
     }
   } catch (error) {
     await release();
