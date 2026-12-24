@@ -8,6 +8,7 @@ import type { Health } from "../../../health.ts";
 import type { HttpServices } from "../../../http.ts";
 import { plural } from "../../format.ts";
 import type { Chrome } from "../../layout.tsx";
+import { SelectControls, SelectionBar } from "../../selection.tsx";
 import { NeedsAttention } from "./attention.tsx";
 import { DayGroups, RecentRow } from "./rows.tsx";
 
@@ -34,12 +35,15 @@ export function RecentBody(props: {
   return (
     <div class="home">
       <main id="main" aria-labelledby="recent-title" data-recent>
-        <h1 class="page" id="recent-title">
-          Recent
-        </h1>
-        <p class="lede" data-lede>
-          Newest first, by latest revision.
-        </p>
+        <div class="selhead">
+          <h1 class="page" id="recent-title">
+            Recent
+          </h1>
+          <p class="lede" data-lede>
+            Newest first, by latest revision.
+          </p>
+          <SelectControls count={items.length} />
+        </div>
         <NeedsAttention health={chrome.health} now={now} />
         <BrowseRow projects={props.projects} publicNow={props.publicNow} />
         <DayGroups
@@ -67,6 +71,7 @@ export function RecentBody(props: {
             </a>
           </p>
         ) : null}
+        <SelectionBar count={items.length} actions={["trash"]} />
       </main>
       <BrowseAside projects={props.projects} publicNow={props.publicNow} />
     </div>

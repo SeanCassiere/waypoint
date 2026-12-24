@@ -9,6 +9,7 @@ export const VIEWER_CSS_PARTIALS: readonly string[] = [
   "40-collection.css",
   "45-timeline.css",
   "50-links.css",
+  "55-select.css",
   "60-dialogs.css",
   "70-changes.css",
   "75-gallery.css",

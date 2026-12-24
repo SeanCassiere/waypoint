@@ -1,4 +1,5 @@
 import { bindActions } from "./actions.ts";
+import { bindBulk } from "./bulk.ts";
 import { bindCollection } from "./collection.ts";
 import { bindCommandFallback } from "./commands.ts";
 import { bindCompareMode } from "./compare-mode.ts";
@@ -44,3 +45,4 @@ bindFrameSync();
 fillDims();
 bindReadMarks();
 bindShare();
+bindBulk();

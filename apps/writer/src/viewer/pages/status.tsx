@@ -211,6 +211,8 @@ function AttentionGroup(props: { group: CollectionHealth; items: HealthItem[]; n
   const pub = group.collection_public_id;
   const numbers = new Map(group.rows.map((row) => [row.id, row.display_number]));
   const heading = pub ? `sg-${pub}` : `sg-${group.collection_id}`;
+  // Every failed revision of the collection, not only the rows in this page's window.
+  const failed = group.items.filter((item) => item.sync === "failed").length;
   return (
     <section class="sgrp" id={`attn-${pub ?? group.collection_id}`} aria-labelledby={heading}>
       <header>
@@ -227,6 +229,17 @@ function AttentionGroup(props: { group: CollectionHealth; items: HealthItem[]; n
             ? plural(group.liveLinks, "live link")
             : "No public links, nothing public is affected"}
         </span>
+        {failed > 1 ? (
+          <button
+            type="button"
+            class="btn sm"
+            data-action="retry-all"
+            data-id={group.collection_id}
+            aria-describedby={heading}
+          >
+            Retry {failed} failed
+          </button>
+        ) : null}
       </header>
       <LineStrip model={stripModel(group)} />
       <ul class="srows">
@@ -719,9 +732,17 @@ export async function statusPage(
             </div>
           </dl>
           <section aria-labelledby="sec-attn" data-status-section="attention">
-            <h2 class="sec" id="sec-attn">
-              Needs attention <span class="n">{plural(attention.length, "collection")}</span>
-            </h2>
+            <div class="sechead">
+              <h2 class="sec" id="sec-attn">
+                Needs attention <span class="n">{plural(attention.length, "collection")}</span>
+              </h2>
+              {/* With one collection failing, its own Retry button already covers them all. */}
+              {attention.filter((group) => group.worst === "failed").length > 1 ? (
+                <button type="button" class="btn sm" data-action="retry-all">
+                  Retry all {health.failed.length} failed
+                </button>
+              ) : null}
+            </div>
             {shownGroups.length ? (
               shownGroups.map(({ group, items }) => (
                 <AttentionGroup group={group} items={items} now={now} />

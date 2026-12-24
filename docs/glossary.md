@@ -29,6 +29,9 @@ The viewer's share-link management, named **public links** in the UI: the **Publ
 **Public preview**
 The writer showing a collection as a share viewer would see it (`?as=public`): the reader's public shell (its letterhead, the Files panel beside the document for two or more files (D74), and the document) and the revision the reader would serve (the newest synced one, or the pinned one), with no share link needed and without leaving the tailnet. A band after the skip link says which revision a Latest or Only link shows (for example "A Latest link shows #3, the latest.") and links back to the revision the owner came from; a failed or still-uploading target gets an explanation page instead.
 
+**Selection mode**
+What **Select** turns on in Recent, search, Trash and Public links: a checkbox on every row, and a bar with the page's actions (Move to Trash; Restore and Purge; Revoke) while anything is selected. Done or Esc leaves it. See D94.
+
 **Trash view**
 The part of the viewer that lists soft-deleted (tombstoned) collections and lets you undelete or purge them. It has two lists: **Being purged** first (purges still erasing, with their step) and then **In Trash** (the collections you can restore or purge).
 

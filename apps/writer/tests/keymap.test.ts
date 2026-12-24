@@ -42,7 +42,7 @@ const TABLE: Row[] = [
   [
     "all",
     ["Escape"],
-    "Close the open menu, sheet or dialog",
+    "Close the open menu, sheet or dialog, or stop selecting",
     undefined,
     undefined,
     ["escape"],

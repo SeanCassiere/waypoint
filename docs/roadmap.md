@@ -55,7 +55,7 @@ Verified on a production instance: an MCP client installed with `npx` from the w
 - **Multi-writer-safe purge:** purge markers that survive sync, plus a grace period before blob GC. Required before a second writer goes live.
 - **Multiple writers in practice:** a second writer machine, or Kubernetes
 - A self-hosted reader outside Cloudflare is deferred. Today the deployment image targets Workers.
-- Bulk "retry all failed" for the queue
+- More bulk actions in the viewer: adding and removing tags, setting the project (both need a server-side metadata merge: `PATCH` replaces the whole object), and extending links
 - A CLI, a thin wrapper over the HTTP API, if it turns out to be useful
 - Mermaid diagrams in renditions, as a versioned script under `/assets/`
 - Single-file redaction

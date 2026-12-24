@@ -78,6 +78,8 @@ export interface TrashRowProps {
   n?: number | null | undefined;
   msg: Child;
   meta?: Child | undefined;
+  /** The collection ID, when the page can select its rows (D94); in:trash results can't be. */
+  select?: string | undefined;
   /** Buttons already carrying aria-describedby={rowTitleId(pub)}. */
   actions?: Child | undefined;
 }
@@ -138,6 +140,7 @@ export function RecentRow(props: ListRowProps | TrashRowProps): JSX.Element {
         data-pub={props.pub}
         data-at={String(props.at)}
         data-flash-target={props.flashTarget}
+        data-select={props.select}
       >
         <TitleLink pub={props.pub} title={props.title} />
         {props.showWhen ? (
@@ -159,6 +162,8 @@ export function RecentRow(props: ListRowProps | TrashRowProps): JSX.Element {
     <li
       class="item"
       data-pub={item.public_id}
+      data-select={item.id}
+      data-live-links={item.share?.active ? String(item.share.active) : undefined}
       data-n={latest ? String(latest.display_number) : undefined}
       data-at={String(item.updated_at)}
       data-latest-id={latest && props.latestPub ? latest.id : undefined}

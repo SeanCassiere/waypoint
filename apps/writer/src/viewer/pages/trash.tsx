@@ -12,6 +12,7 @@ import { plural } from "../format.ts";
 import { HomeBar, Layout } from "../layout.tsx";
 import { purgeLinks, PurgeRow } from "../purge.tsx";
 import { noStore } from "../respond.ts";
+import { SelectControls, SelectionBar } from "../selection.tsx";
 import { RecentRow, rowTitleId } from "./recent/rows.tsx";
 
 export interface TrashLinks {
@@ -51,7 +52,7 @@ export async function trashPage(
         page="trash"
       >
         <main class="wrap narrow" id="main">
-          <div class="ph">
+          <div class="ph selhead">
             <div>
               <h1>Trash</h1>
               <p>
@@ -59,6 +60,7 @@ export async function trashPage(
                 brings one back; Purge erases it for good. Nothing in Trash is purged automatically.
               </p>
             </div>
+            <SelectControls count={items.length} />
           </div>
           {purges.length ? (
             <section aria-labelledby="trash-purging">
@@ -99,6 +101,7 @@ export async function trashPage(
                       title={item.title}
                       at={item.deleted_at ?? 0}
                       flashTarget={item.id}
+                      select={item.id}
                       now={now}
                       msg={
                         <>
@@ -164,6 +167,7 @@ export async function trashPage(
             </section>
           ) : null}
           {!items.length && !purges.length ? <div class="empty">Trash is empty.</div> : null}
+          <SelectionBar count={items.length} actions={["restore", "purge"]} />
         </main>
       </Layout>,
     ),

@@ -250,6 +250,23 @@ async function runbook() {
 }
 
 describe("Status and Home (OW-06b)", () => {
+  it("offers one Retry for all that failed, per collection and overall", async () => {
+    const { root } = await runbook();
+    const one = await (await app.request("/status")).text();
+    // One failed revision: its own Retry is enough.
+    expect(one).not.toContain('data-action="retry-all"');
+    await fail((await addRevision(root.collection, root.id, "Second try")).id);
+    const two = await (await app.request("/status")).text();
+    expect(count(two, 'data-action="retry-all"')).toBe(1);
+    expect(openTag(two, 'data-action="retry-all"')).toContain(`data-id="${root.collection}"`);
+    expect(two).toContain(">Retry 2 failed</button>");
+    // A second collection failing: a button for everything, beside the section's heading.
+    await fail((await createCollection("Other")).id);
+    const all = await (await app.request("/status")).text();
+    expect(count(all, 'data-action="retry-all"')).toBe(2);
+    expect(openTag(all, 'data-action="retry-all"')).not.toContain("data-id");
+    expect(all).toContain(">Retry all 3 failed</button>");
+  });
   it("groups Needs attention by collection, with rows that explain each revision", async () => {
     const { failed, stalled, pub } = await runbook();
     const html = await (await app.request("/status")).text();

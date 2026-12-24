@@ -26,6 +26,7 @@ import { DialogBand, StateGlyph, Time } from "../components.tsx";
 import { plural } from "../format.ts";
 import { HomeBar, Layout } from "../layout.tsx";
 import { noStore } from "../respond.ts";
+import { SelectControls, SelectionBar } from "../selection.tsx";
 import type { CollectionContext } from "./collection/index.tsx";
 
 const DAY = 86_400_000;
@@ -1124,7 +1125,12 @@ function LinkRow(props: { link: ShareView; now: number; sharing: boolean }) {
   const described = `lw-${link.id}`;
   const fp = link.url ? fingerprint(link.url) : null;
   return (
-    <li class={`lrow${open ? "" : " dead"}`} data-link={link.id} data-link-status={link.status}>
+    <li
+      class={`lrow${open ? "" : " dead"}`}
+      data-link={link.id}
+      data-link-status={link.status}
+      data-select={open ? link.id : undefined}
+    >
       <span class="who" id={described}>
         {link.label ? <b data-link-label>{link.label}</b> : <i data-link-label>No label</i>}
       </span>
@@ -1280,6 +1286,7 @@ export async function linksPage(s: HttpServices, c: Context): Promise<Response> 
   } = await linkPage(s, filter, c.req.query("after"), now, chrome.trashedPending);
   const sharing = sharingEnabled(s);
   const live = filter === "active";
+  const selectable = shown.filter(isOpen).length;
   return noStore(
     c.html(
       <Layout
@@ -1289,7 +1296,7 @@ export async function linksPage(s: HttpServices, c: Context): Promise<Response> 
         page="links"
       >
         <main class="wrap" id="main" data-links-page>
-          <div class="ph">
+          <div class="ph selhead">
             <div>
               <h1>{html(icon("globe", "xl"))} Public links</h1>
               <p data-refresh="links-head">
@@ -1297,6 +1304,7 @@ export async function linksPage(s: HttpServices, c: Context): Promise<Response> 
               </p>
               {sharing ? null : <p class="note">{KEY_MISSING}</p>}
             </div>
+            <SelectControls count={selectable} />
           </div>
           <nav class="seg" aria-label="Link state" data-refresh="links-seg">
             {SEGMENTS.map(([key, label, href]) => (
@@ -1360,6 +1368,7 @@ export async function linksPage(s: HttpServices, c: Context): Promise<Response> 
               </a>
             </p>
           ) : null}
+          <SelectionBar count={selectable} actions={["revoke"]} />
         </main>
       </Layout>,
     ),
