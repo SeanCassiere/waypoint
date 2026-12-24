@@ -7,8 +7,12 @@ import { join } from "node:path";
 import { ownDataDirectory } from "../../apps/writer/src/data-dir.ts";
 
 const STATE_FILE = "dev.json";
-/** What an interrupted first run can leave behind before `dev.json` exists. */
-const LEFTOVER = /^(?:writer-lock\.|dev\.json\.tmp$)/;
+/** In `dev.json`, so another program's file of that name isn't taken for ours. */
+const CREATED_BY = "waypoint pnpm dev";
+/** 32 bytes as base64url. */
+const KEY = /^[A-Za-z0-9_-]{43}$/;
+/** The lock, which a first run stopped before it wrote `dev.json` leaves behind. */
+const LOCK = /^writer-lock\.db(?:-wal)?$/;
 
 export interface DevState {
   /** Derives share tokens, so it has to survive restarts for share URLs to. */
@@ -32,8 +36,10 @@ export async function readState(root: string): Promise<DevState> {
   if (
     !value ||
     typeof value !== "object" ||
+    !("createdBy" in value && value.createdBy === CREATED_BY) ||
     !("shareTokenKey" in value && typeof value.shareTokenKey === "string") ||
     !("rawCapKey" in value && typeof value.rawCapKey === "string") ||
+    !(KEY.test(value.shareTokenKey) && KEY.test(value.rawCapKey)) ||
     !("seeded" in value && typeof value.seeded === "boolean")
   )
     throw new Error(
@@ -48,8 +54,9 @@ export async function readState(root: string): Promise<DevState> {
 
 export async function writeState(root: string, state: DevState): Promise<void> {
   const path = join(root, STATE_FILE);
-  await rm(`${path}.tmp`, { force: true });
-  await writeFile(`${path}.tmp`, `${JSON.stringify(state)}\n`, { mode: 0o600 });
+  await writeFile(`${path}.tmp`, `${JSON.stringify({ createdBy: CREATED_BY, ...state })}\n`, {
+    mode: 0o600,
+  });
   await rename(`${path}.tmp`, path);
 }
 
@@ -73,7 +80,7 @@ export async function claimDevData(
     throw error;
   });
   const existing = found.includes(STATE_FILE);
-  if (!existing && found.some((name) => !LEFTOVER.test(name)))
+  if (!existing && found.some((name) => !LOCK.test(name)))
     throw new Error(`${root} holds something other than pnpm dev's data, so it's left alone`);
   // Another program may have a dev.json too, so its contents have to be ours as well.
   if (existing) await readState(root);

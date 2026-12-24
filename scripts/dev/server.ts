@@ -99,7 +99,7 @@ try {
   const url = await sample(state.seeded).catch((error: unknown) => {
     // The servers are still worth having: this may be the bug being worked on.
     console.error("The sample content failed:", error);
-    return undefined;
+    return "unavailable, see the error above";
   });
   if (!stopping.signal.aborted) {
     console.log(

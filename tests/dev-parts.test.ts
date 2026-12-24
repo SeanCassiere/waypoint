@@ -7,6 +7,7 @@ import { text } from "node:stream/consumers";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ownDataDirectory } from "../apps/writer/src/data-dir.ts";
 import { claimDevData } from "../scripts/dev/data.ts";
 import { FileBucket } from "../scripts/dev/file-bucket.ts";
 import { supervise } from "../scripts/dev/supervisor.ts";
@@ -30,13 +31,35 @@ describe("claimDevData", () => {
     expect(await readdir(scratch)).toEqual(["waypoint.db"]);
   });
 
-  it.each(['{"debug":true}', "not JSON"])("isn't fooled by another dev.json: %s", async (state) => {
+  it.each([
+    '{"debug":true}',
+    "not JSON",
+    '{"shareTokenKey":"","rawCapKey":"","seeded":true}',
+    '{"createdBy":"waypoint pnpm dev","shareTokenKey":"","rawCapKey":"","seeded":true}',
+  ])("isn't fooled by another dev.json: %s", async (state) => {
     await writeFile(join(scratch, "dev.json"), state);
     await mkdir(join(scratch, "writer"));
     for (const reset of [false, true])
       await expect(claimDevData(scratch, { reset })).rejects.toThrow("left alone");
     expect(await readFile(join(scratch, "dev.json"), "utf8")).toBe(state);
     expect((await readdir(scratch)).toSorted()).toEqual(["dev.json", "writer"]);
+  });
+
+  it.each(["dev.json.tmp", "writer-lock.json"])("leaves an unrelated %s alone", async (name) => {
+    await writeFile(join(scratch, name), "kept");
+    await expect(claimDevData(scratch)).rejects.toThrow("left alone");
+    expect(await readdir(scratch)).toEqual([name]);
+    expect(await readFile(join(scratch, name), "utf8")).toBe("kept");
+  });
+
+  it("finishes a first run that stopped once it had the lock", async () => {
+    await (
+      await ownDataDirectory(scratch)
+    )();
+    await (
+      await claimDevData(scratch)
+    )();
+    expect(await readdir(scratch)).toContain("dev.json");
   });
 
   it("resets only what pnpm dev wrote", async () => {

@@ -151,6 +151,14 @@ describe("pnpm dev", () => {
     expect(await readFile(neighbour, "utf8")).toBe("kept");
   }, 60_000);
 
+  it("refuses a data directory whose writes would restart the server", async () => {
+    const inside = fileURLToPath(new URL("../scripts/dev/.data", import.meta.url));
+    const { exited, output } = run([`--data-dir=${inside}`]);
+    expect(await exited).toBe(2);
+    expect(output()).toContain("which is watched");
+    expect(existsSync(inside)).toBe(false);
+  }, 30_000);
+
   it("exits with a clear message when a port is taken", async () => {
     const taken = createServer();
     await new Promise<void>((resolve) => taken.listen(ports.reader, "127.0.0.1", resolve));
