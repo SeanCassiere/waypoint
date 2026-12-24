@@ -16,7 +16,8 @@ export interface RunningReader {
 
 /**
  * The public reader over a writer running in this process: the app the Worker serves, with the
- * writer's open DB and local files where the Worker has Turso and the bucket.
+ * writer's open DB and local files where the Worker has Turso and the bucket. The writer keeps a
+ * local copy of every file a revision still uses.
  */
 export function startReader(options: {
   waypoint: Db;

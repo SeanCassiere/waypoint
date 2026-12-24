@@ -79,6 +79,8 @@ function startServer(dataDir: string, port: string, readerPort: string): ChildPr
       "--import",
       import.meta.resolve("tsx"),
       "--conditions=@waypoint/source",
+      // Its requests to itself mustn't go through a proxy the shell set up.
+      "--no-use-env-proxy",
       resolve(repo, "scripts/dev/server.ts"),
       dataDir,
       port,

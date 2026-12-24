@@ -29,6 +29,30 @@ describe("claimDevData", () => {
       await expect(claimDevData(scratch, { reset })).rejects.toThrow("left alone");
     expect(await readdir(scratch)).toEqual(["waypoint.db"]);
   });
+
+  it.each(['{"debug":true}', "not JSON"])("isn't fooled by another dev.json: %s", async (state) => {
+    await writeFile(join(scratch, "dev.json"), state);
+    await mkdir(join(scratch, "writer"));
+    for (const reset of [false, true])
+      await expect(claimDevData(scratch, { reset })).rejects.toThrow("left alone");
+    expect(await readFile(join(scratch, "dev.json"), "utf8")).toBe(state);
+    expect((await readdir(scratch)).toSorted()).toEqual(["dev.json", "writer"]);
+  });
+
+  it("resets only what pnpm dev wrote", async () => {
+    await (
+      await claimDevData(scratch)
+    )();
+    const before = await readFile(join(scratch, "dev.json"), "utf8");
+    await writeFile(join(scratch, "writer", "waypoint.db"), "dev data");
+    await writeFile(join(scratch, "important.txt"), "kept");
+    await (
+      await claimDevData(scratch, { reset: true })
+    )();
+    expect(await readFile(join(scratch, "important.txt"), "utf8")).toBe("kept");
+    expect(await readdir(scratch)).not.toContain("writer");
+    expect(await readFile(join(scratch, "dev.json"), "utf8")).not.toBe(before);
+  });
 });
 
 /** A server that reports each start, then behaves as its source says. */

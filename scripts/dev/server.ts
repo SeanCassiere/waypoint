@@ -64,7 +64,8 @@ async function sample(seeded: boolean): Promise<string | undefined> {
     if ((await fetch(url)).ok) return url;
     await delay(100);
   }
-  return undefined;
+  if (stopping.signal.aborted) return undefined;
+  throw new Error(`${url} doesn't open in the reader`);
 }
 
 let writer: RunningWriter | undefined;
@@ -102,7 +103,7 @@ try {
   });
   if (!stopping.signal.aborted) {
     console.log(
-      `\n  Writer      ${origin}\n  Reader      ${readerOrigin}\n  Share link  ${url ?? "none yet: share a collection from the writer"}\n`,
+      `\n  Writer      ${origin}\n  Reader      ${readerOrigin}\n  Share link  ${url ?? "none: share a collection from the writer"}\n`,
     );
     process.send?.("ready");
     await once(stopping.signal, "abort");

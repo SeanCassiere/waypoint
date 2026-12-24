@@ -101,13 +101,13 @@ The MCP launcher fetches `/mcp/server.mjs` from the writer and **executes it** (
 
 ## Local development (`pnpm dev`)
 
-`pnpm dev` (D95) runs the writer and the public reader in one process, with stand-ins for the cloud: a directory for the bucket, a push that does nothing for Turso Sync, and for the reader the writer's own open DB and files instead of a read-only token and a scoped bucket key. So rule 4 above, that the reader can't write, holds there only through the reader's code. That's acceptable because:
+`pnpm dev` (D95) runs the writer and the public reader in one server process, with stand-ins for the cloud: a directory for the bucket, a push that does nothing for Turso Sync, and for the reader the writer's own open DB and files instead of a read-only token and a scoped bucket key. So rule 4 above, that the reader can't write, holds there only through the reader's code. That's acceptable because:
 
 - **Both listen on `127.0.0.1` only**, with no option to change it. As with any writer on loopback, every user and process on the machine can use it without a login.
 - **None of it ships.** It lives in `scripts/dev`, which no image, bundle or release contains, and the writer and the reader have no development switch.
 - **It can't pick up a real instance's settings.** Its config is built in code, and `WAYPOINT_*`, `TURSO_*`, `R2_*` and similar variables are removed from the server's environment, so a shell that sourced a real env file changes nothing.
 - **Its keys are its own.** The share token key and the raw capability key are generated per data directory, in `dev.json` (mode 600) under the gitignored `.dev/local`, which `.dockerignore` also keeps out of image builds.
-- **It only deletes what it made.** `--reset` refuses a directory without that `dev.json`, and one another `pnpm dev` is using.
+- **It only deletes what it made.** `--reset` removes the server's two directories, `writer` and `bucket`, and only next to a `dev.json` that holds those keys. It refuses while another `pnpm dev` is using them.
 
 ## Deploy pipeline
 

@@ -23,7 +23,12 @@ export const writerDirectory = (root: string): string => join(root, "writer");
 export const bucketDirectory = (root: string): string => join(root, "bucket");
 
 export async function readState(root: string): Promise<DevState> {
-  const value: unknown = JSON.parse(await readFile(join(root, STATE_FILE), "utf8"));
+  let value: unknown;
+  try {
+    value = JSON.parse(await readFile(join(root, STATE_FILE), "utf8"));
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
   if (
     !value ||
     typeof value !== "object" ||
@@ -31,7 +36,9 @@ export async function readState(root: string): Promise<DevState> {
     !("rawCapKey" in value && typeof value.rawCapKey === "string") ||
     !("seeded" in value && typeof value.seeded === "boolean")
   )
-    throw new Error(`${join(root, STATE_FILE)} is damaged. Start afresh with pnpm dev --reset`);
+    throw new Error(
+      `${join(root, STATE_FILE)} isn't pnpm dev's, or is damaged, so ${root} is left alone. If it's a pnpm dev directory, delete it yourself to start afresh`,
+    );
   return {
     shareTokenKey: value.shareTokenKey,
     rawCapKey: value.rawCapKey,
@@ -68,6 +75,8 @@ export async function claimDevData(
   const existing = found.includes(STATE_FILE);
   if (!existing && found.some((name) => !LEFTOVER.test(name)))
     throw new Error(`${root} holds something other than pnpm dev's data, so it's left alone`);
+  // Another program may have a dev.json too, so its contents have to be ours as well.
+  if (existing) await readState(root);
   const release = await ownDataDirectory(root, "pnpm dev");
   try {
     if (!existing) await writeState(root, newState());
@@ -76,12 +85,11 @@ export async function claimDevData(
       await ownDataDirectory(writerDirectory(root), "pnpm dev")
     )();
     if (reset && existing) {
-      // Everything but this process's lock, which must outlive the deletion, and the state, which
-      // marks the directory as pnpm dev's until the new one replaces it.
-      for (const name of await readdir(root))
-        if (name !== STATE_FILE && !LEFTOVER.test(name))
-          await rm(join(root, name), { recursive: true, force: true });
+      // The state first: if this is interrupted, the next start still adds the sample content.
       await writeState(root, newState());
+      // Only what a server writes, whatever else is in there.
+      for (const directory of [writerDirectory(root), bucketDirectory(root)])
+        await rm(directory, { recursive: true, force: true });
     }
   } catch (error) {
     await release();
