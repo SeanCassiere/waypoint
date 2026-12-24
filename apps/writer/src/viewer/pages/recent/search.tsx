@@ -14,6 +14,7 @@ import {
 import { shellPath } from "../../../viewer-paths.ts";
 import { plural } from "../../format.ts";
 import type { Chrome } from "../../layout.tsx";
+import { SelectControls, SelectionBar } from "../../selection.tsx";
 import { BrowseAside, BrowseRow, type Facet, type PublicNow } from "./home.tsx";
 import { DayGroups, highlight, Place, RecentRow, Who } from "./rows.tsx";
 
@@ -83,6 +84,8 @@ export function SearchBody(props: {
 }): JSX.Element {
   const { items, q, chrome } = props;
   const now = chrome.now;
+  // Results in Trash carry no actions (they open the in-Trash page), so they can't be selected.
+  const selectable = props.trash ? 0 : items.length;
   return (
     <div class="home">
       <main id="main" aria-labelledby="results-title">
@@ -107,9 +110,12 @@ export function SearchBody(props: {
           <div class="suggest" id="suggest-inline" role="listbox" aria-label="Suggestions" hidden />
           <span class="sr" role="status" data-search-status />
         </form>
-        <h1 class="page" id="results-title">
-          {resultsTitle(items.length, Boolean(props.nextCursor), Boolean(props.trash))}
-        </h1>
+        <div class="selhead">
+          <h1 class="page" id="results-title">
+            {resultsTitle(items.length, Boolean(props.nextCursor), Boolean(props.trash))}
+          </h1>
+          <SelectControls count={selectable} />
+        </div>
         <div class="fbar">
           <ul class="list fchips" aria-label="Active filters">
             {filterChips(q, props.parsed).map((chip) => {
@@ -171,6 +177,7 @@ export function SearchBody(props: {
             </a>
           </p>
         ) : null}
+        <SelectionBar count={selectable} actions={["trash"]} />
       </main>
       <BrowseAside projects={props.projects} publicNow={props.publicNow} />
     </div>

@@ -83,7 +83,7 @@ export const KEYMAP: readonly KeyBinding[] = [
   {
     scope: "all",
     keys: ["Escape"],
-    label: "Close the open menu, sheet or dialog",
+    label: "Close the open menu, sheet or dialog, or stop selecting",
     command: "escape",
     always: true,
   },

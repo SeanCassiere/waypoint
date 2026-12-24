@@ -135,6 +135,23 @@ async function retry(element: HTMLElement): Promise<void> {
     throw error;
   }
 }
+/** Status: every failed revision, of one collection when the button names it. */
+async function retryAll(element: HTMLElement): Promise<void> {
+  const { id } = element.dataset;
+  const done = busy(element, "Retrying…");
+  try {
+    const retried = field(
+      await api("/api/queue/retry-failed", "POST", id ? { collection_id: id } : {}),
+      "retried",
+    );
+    const count = Array.isArray(retried) ? retried.length : 0;
+    flash({ text: count ? `Retrying ${plural(count, "revision")}` : "Nothing was left to retry" });
+    location.reload();
+  } catch (error) {
+    done();
+    throw error;
+  }
+}
 async function drop(element: HTMLElement): Promise<void> {
   const id = element.dataset.id ?? "";
   const details = await api(`/api/queue/${encodeURIComponent(id)}/descendants`);
@@ -231,7 +248,7 @@ function linkLine(link: PausedLink, now: number): HTMLElement {
 /** Once revoke-all has succeeded, the restore dialog that asked keeps only the choice that is still
  *  true. `intro` is that dialog's first paragraph: once another confirm has replaced the body, it is
  *  detached and nothing is changed. */
-function lockRevoked(intro: HTMLElement): void {
+export function lockRevoked(intro: HTMLElement): void {
   const group = intro.isConnected ? intro.parentElement?.querySelector(".ch2") : null;
   if (!group) return;
   for (const radio of $$('input[name="confirm-choice"]', HTMLInputElement, group)) {
@@ -437,6 +454,7 @@ registerAction("retry", retry, (element) => {
   const { n, title } = named(element);
   return `retry ${revisionsName(idsOf(element).length, n, title)}`;
 });
+registerAction("retry-all", retryAll, () => "retry the failed revisions");
 registerAction("drop", drop, (element) => {
   const { n, title } = named(element);
   return `drop ${revisionName(n, title)}`;

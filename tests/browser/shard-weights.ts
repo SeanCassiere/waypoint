@@ -1,5 +1,6 @@
 // Recent CI durations of each browser scenario, in ms (CI run 38034481806, 2026-10-10; 03-light-dismiss
-// and OW-02 from a local run after their toast waits moved to a fake clock), rounded.
+// and OW-02 from a local run after their toast waits moved to a fake clock; BULK-01 and BULK-02 from a local
+// run), rounded.
 // shards.ts balances BROWSER_SHARD jobs with them. Refresh them from a CI log when the shards drift
 // apart; a scenario missing here gets DEFAULT_WEIGHT_MS.
 export const SHARD_WEIGHTS: Readonly<
@@ -18,6 +19,8 @@ export const SHARD_WEIGHTS: Readonly<
     "A11Y-08": 14700,
     "A11Y-10": 1300,
     "A11Y-AUDIT": 104100,
+    "BULK-01": 15400,
+    "BULK-02": 14800,
     "NAV-01": 15200,
     "NAV-02": 5700,
     "NAV-03": 1100,

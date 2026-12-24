@@ -11,10 +11,16 @@ const handlers = new Map<Command, () => void>();
 export function onCommand(command: Command, handler: () => void): void {
   handlers.set(command, handler);
 }
+export function offCommand(command: Command): void {
+  handlers.delete(command);
+}
 export function keysDisabled(): boolean {
   return storage()?.getItem("wp:keys") === "off";
 }
+/** Fields a key types into. A focused checkbox or radio isn't one: Space is its only key. */
 function typing(target: EventTarget | null): boolean {
+  if (target instanceof HTMLInputElement && ["checkbox", "radio"].includes(target.type))
+    return false;
   return (
     target instanceof HTMLElement &&
     (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
@@ -72,7 +78,8 @@ function runBuiltIn(command: KeyCommand, event: KeyboardEvent): boolean {
     case "escape":
       // An open menu closes first: the browser's own Esc closes it (so no preventDefault here),
       // and the sheet or peek behind it waits for the next press.
-      if (menuOpen()) return false;
+      // (Handled, so no onCommand handler takes the press either.)
+      if (menuOpen()) return true;
       if (peeking()) {
         // Closing the peek consumes the press, so the page's own Esc doesn't also run.
         event.preventDefault();

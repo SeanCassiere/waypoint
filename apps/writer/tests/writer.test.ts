@@ -5,6 +5,7 @@ import { Readable } from "node:stream";
 
 import { newId, mintRevisionId, publicIdFor } from "@waypoint/core";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { z } from "zod";
 
 import { BlobStore } from "../src/blob-store.ts";
 import { MemoryBucket } from "../src/bucket.ts";
@@ -717,6 +718,49 @@ describe("queue and guard", () => {
     expect(await reads.collection(first.collection_id)).toBeUndefined();
     expect(await queue.all("SELECT hash FROM pending_blobs")).toHaveLength(0);
     expect(await queue.all("SELECT key FROM pending_r2_deletes")).toHaveLength(4);
+  });
+  it("retries every failed revision, across collections, and nothing else", async () => {
+    const first = await ingest.create({ title: "One", files: [await stored("one")] });
+    const child = await ingest.add(first.collection_id, { files: [await stored("child")] });
+    const second = await ingest.create({ title: "Two", files: [await stored("two")] });
+    const waiting = await ingest.create({ title: "Waiting", files: [await stored("three")] });
+    await queue.run(
+      "UPDATE pending_revisions SET state='failed',attempts=5,last_error='x',error_kind='permanent' WHERE id IN (?,?,?)",
+      [first.revision_id, child.revision_id, second.revision_id],
+    );
+    await queue.run("UPDATE pending_revisions SET attempts=2 WHERE id=?", [waiting.revision_id]);
+    const request = {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    };
+    const only = await app.request("/api/queue/retry-failed", {
+      ...request,
+      body: JSON.stringify({ collection_id: second.collection_id }),
+    });
+    expect(await only.json()).toEqual({ retried: [second.revision_id] });
+    const response = await app.request("/api/queue/retry-failed", request);
+    expect(response.status).toBe(200);
+    const { retried } = z.object({ retried: z.array(z.string()) }).parse(await response.json());
+    expect(retried.toSorted()).toEqual([first.revision_id, child.revision_id].toSorted());
+    expect(
+      await queue.all(
+        "SELECT state,attempts,last_error,error_kind FROM pending_revisions WHERE id!=?",
+        [waiting.revision_id],
+      ),
+    ).toEqual(
+      Array.from({ length: 3 }, () => ({
+        state: "pending",
+        attempts: 0,
+        last_error: null,
+        error_kind: null,
+      })),
+    );
+    expect(
+      await queue.get("SELECT attempts FROM pending_revisions WHERE id=?", [waiting.revision_id]),
+    ).toEqual({ attempts: 2 });
+    const again = await app.request("/api/queue/retry-failed", request);
+    expect(await again.json()).toEqual({ retried: [] });
   });
   it("refuses to drop a revision already present in waypoint.db", async () => {
     const first = await ingest.create({ title: "Committed drop", files: [await stored("one")] });

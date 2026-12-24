@@ -43,7 +43,7 @@ Read responses use the types exported by `@waypoint/core` (`api.ts`). They conta
 - `GET /healthz` returns `{ ok: true, version, sha }`. Health checks need only `ok`.
 - `PATCH /api/collections/:id`, `DELETE /api/collections/:id`, and `POST /api/collections/:id/undelete` return `CollectionDetail`.
 - `POST /api/collections/:id/purge` returns `{ purged: true }` for a pending collection or `{ queued: true }` for a committed one, with status 202.
-- `POST /api/queue/:revision_id/retry` returns `{ retried: string[] }`; `DELETE /api/queue/:revision_id` returns `{ dropped: string[] }`.
+- `POST /api/queue/:revision_id/retry` and `POST /api/queue/retry-failed` return `{ retried: string[] }`; `DELETE /api/queue/:revision_id` returns `{ dropped: string[] }`.
 - `PUT /api/blobs/:hash` returns `{ hash: string, size: number }`.
 - `POST /api/collections/:id/share-links` returns `CreateShareLinkResult` with the token and URL once. `GET /api/collections/:id/share-links` returns `{ share_links: ShareLink[] }`; `POST /api/share-links/:id/revoke` returns `ShareLink`. List and revoke responses never contain tokens or hashes.
 
@@ -279,6 +279,7 @@ curl -F 'meta={"title":"Auth refactor plan","head_path":"plan.html"}' \
 | `GET /api/status` | Same data as the `waypoint_status` tool, plus `cloud_last_ok_at` (last successful push or pull) and `cloud_error` (the sync loop's error while its latest attempt is failing). The viewer shows **Offline** when the latest attempt failed and the last success is more than 2 minutes old. |
 | `POST /api/rerender/start` | End the background rerender's post-start delay; returns the `rerender` status block (`409` in `off` mode) |
 | `POST /api/queue/:revision_id/retry` | Re-queue a failed revision and its failed descendants |
+| `POST /api/queue/retry-failed` `{ collection_id? }` | Re-queue every failed revision, or every one of a collection |
 | `GET /api/queue/:revision_id/descendants` | `{ ids, display_numbers }`: the revisions a drop would remove (the revision itself first), so a confirmation can name them |
 | `DELETE /api/queue/:revision_id` | Drop a pending or failed revision and its descendants, and queue deletion of their DR manifests |
 

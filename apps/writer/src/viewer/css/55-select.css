@@ -1,0 +1,264 @@
+/* selection mode (D94) on Recent, search, Trash and Public links: the controls beside the heading,
+   the checkboxes, and the bar that floats over the list while something is selected. The checkbox
+   itself is a component (@waypoint/ui components-css.ts); client/bulk.ts puts body.selecting on. */
+
+/* The heading row: the title, then the controls beside it, then the lede below both. Trash and
+   Links wrap their title and lede in a div of their own, which steps out of the way; their .ph is
+   a flex row (80-pages.css, later in the cascade), so it's named too. */
+.selhead,
+.ph.selhead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0 16px;
+}
+.selhead > div:not(.selacts) {
+  display: contents;
+}
+.selhead > p,
+.selhead > div > p {
+  grid-column: 1 / -1;
+}
+.selacts {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  gap: 6px;
+}
+
+/* A checkbox's whole cell takes the click; the row does too (client/bulk.ts). */
+.pick {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.pick input {
+  margin: 0;
+}
+body.selecting :is([data-select], [data-select] *) {
+  cursor: pointer;
+}
+/* Shift+click selects a range of rows, not text. */
+body.selecting [data-select] {
+  position: relative;
+  user-select: none;
+}
+body.selecting [data-select] .acts,
+body.selecting .lnk-foot {
+  display: none;
+}
+
+/* Day blocks: the checkbox takes the node's place on the spine, so nothing moves. The row's own
+   chips still say failed or uploading. */
+body.selecting .groups > section {
+  position: relative;
+}
+body.selecting .groups li.item::after {
+  content: none;
+}
+body.selecting .groups li.item:hover .tt {
+  text-decoration: none;
+}
+.groups .pick {
+  left: calc(var(--tcol) - 3px);
+  top: 0;
+  width: var(--scol);
+  height: calc(2 * var(--ny));
+}
+.groups > section > .pick {
+  height: var(--r1);
+}
+/* a gap in the spine round the box, as round the node */
+.groups li.item .pick input {
+  box-shadow: 0 0 0 4px var(--surface);
+}
+body.selecting .groups li.item::before {
+  left: calc(var(--tcol) + var(--scol) / 2 - 3.75px);
+}
+body.selecting .groups li.item.sel {
+  background-image: linear-gradient(var(--sel-bg), var(--sel-bg));
+  background-size: 100% 100%;
+}
+.groups li.item.sel .pick input {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ink) 10%, var(--surface));
+}
+
+/* Trash and Public links: a checkbox column at the start edge. */
+body.selecting[data-page="trash"] main > section > ul.list > li.item[data-select],
+body.selecting :is(.lrow[data-select], .lgh:has(> .pick)) {
+  padding-left: 52px;
+}
+body.selecting .lgh {
+  position: relative;
+}
+:is([data-page="trash"] li.item, .lrow, .lgh) > .pick {
+  left: 4px;
+  top: 0;
+  width: 44px;
+}
+:is([data-page="trash"] li.item, .lrow) > .pick {
+  height: 48px;
+}
+/* the header's first line, when a phone wraps it */
+.lgh > .pick {
+  height: calc(var(--r1) - 1px);
+}
+body.selecting li.item.trash:is([data-select]) :is(.msg, .meta) {
+  grid-column: 1 / -1;
+}
+body.selecting[data-page="trash"] main > section > ul.list > li.item.sel,
+body.selecting .lrow.sel {
+  background: var(--sel-bg);
+}
+
+/* Why a row failed, after a batch that only partly worked. */
+li:is(.item, .lrow) > .rowerr {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 6px 0 0;
+  font-size: var(--row-fs);
+  font-weight: 560;
+  color: var(--failed);
+  overflow-wrap: anywhere;
+}
+.groups li.item > .rowerr {
+  grid-column: 3;
+}
+
+/* The bar: a floating box at the bottom of the viewport while the list runs past it. Inert (nothing
+   selected) it's invisible but keeps its place, so the page doesn't jump. */
+.selbar {
+  position: sticky;
+  bottom: 16px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 22px;
+  padding: 9px 10px 9px 18px;
+  border: 1px solid var(--rule-2);
+  border-radius: var(--rd-3);
+  background: var(--dlg);
+  box-shadow: var(--sh-2);
+}
+.selbar[inert] {
+  visibility: hidden;
+}
+.selbar .cnt {
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.selbar .do {
+  display: flex;
+  gap: 8px;
+}
+body.selecting :is(.home, .wrap) {
+  padding-bottom: 16px;
+}
+/* A toast sits above the bar, never over its actions. The list leaves room for it (--toast-h, from
+   client/bulk.ts), so the last row's reason can scroll clear of both. */
+body:has(.selbar:not([hidden], [inert])) > .toasts {
+  bottom: 78px;
+}
+body.selecting .selbar {
+  margin-top: calc(22px + var(--toast-h, 0px));
+}
+body.selecting [data-select] {
+  scroll-margin: calc(var(--bar-h) + 8px) 0 calc(90px + var(--toast-h, 0px));
+}
+
+/* What a bulk dialog applies to. */
+.names {
+  max-height: 200px;
+  margin: 12px 0 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--rule-2);
+  border-radius: var(--rd-2);
+  background: var(--surface);
+  font-size: var(--row-fs);
+}
+.names:first-child {
+  margin-top: 0;
+}
+.dlg .names + p {
+  margin-top: 12px;
+}
+.names li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  padding: 8px 12px;
+}
+.names li + li {
+  border-top: 1px solid var(--rule);
+}
+.names b {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.names span {
+  color: var(--ink-2);
+}
+
+@media (max-width: 760px) {
+  .selacts .btn {
+    min-height: var(--tap);
+  }
+  /* A bar across the bottom edge: the count and Clear, then the actions at full width. */
+  .selbar {
+    position: fixed;
+    inset: auto 0 0;
+    flex-wrap: wrap;
+    margin: 0;
+    padding: 8px 16px calc(14px + env(safe-area-inset-bottom));
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+  .selbar .txtbtn {
+    min-height: var(--tap);
+  }
+  .selbar .do {
+    flex-basis: 100%;
+  }
+  .selbar .do > * {
+    flex: 1;
+    justify-content: center;
+    min-height: var(--tap);
+  }
+  body.selecting .selbar {
+    margin-top: 0;
+  }
+  body.selecting :is(.home, .wrap) {
+    padding-bottom: calc(150px + var(--toast-h, 0px) + env(safe-area-inset-bottom));
+  }
+  body.selecting [data-select] {
+    scroll-margin-bottom: calc(140px + var(--toast-h, 0px) + env(safe-area-inset-bottom));
+  }
+  body:has(.selbar:not([hidden], [inert])) > .toasts {
+    bottom: calc(128px + env(safe-area-inset-bottom));
+  }
+}
+@media print {
+  .selacts,
+  .selbar {
+    display: none;
+  }
+}
+
+/* Status: a section heading with an action for the whole section. */
+.sechead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 14px;
+}

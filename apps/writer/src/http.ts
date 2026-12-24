@@ -1367,6 +1367,28 @@ export function createApp(s: HttpServices): Hono {
   });
   app.get("/api/facets", async (c) => c.json(await s.reads.facets()));
   app.get("/api/watchers", (c) => c.json({ watchers: [...watchers.values()] }));
+  // Every failed revision at once (or one collection's), a collection at a time under its lock. One
+  // that stopped being failed since the list was read (a retry or drop elsewhere) is left as it is.
+  app.post("/api/queue/retry-failed", async (c) => {
+    const body = validated(z.object({ collection_id: z.string().optional() }), await parseJson(c));
+    const rows = await s.queue.all<{ id: string; collection_id: string }>(
+      `SELECT id,collection_id FROM pending_revisions WHERE state='failed'${body.collection_id ? " AND collection_id=?" : ""} ORDER BY collection_id,id`,
+      body.collection_id ? [body.collection_id] : [],
+    );
+    const byCollection = new Map<string, string[]>();
+    for (const row of rows) {
+      const ids = byCollection.get(row.collection_id) ?? [];
+      ids.push(row.id);
+      byCollection.set(row.collection_id, ids);
+    }
+    const retried: string[] = [];
+    await inSeries(byCollection, async ([collectionId, ids]) => {
+      await s.ingest.withCollectionLock(collectionId, async () => {
+        retried.push(...(await requeueFailed(s, collectionId, ids)));
+      });
+    });
+    return c.json({ retried });
+  });
   app.post("/api/queue/:revision_id/retry", async (c) => {
     const id = c.req.param("revision_id");
     const root = await s.queue.get<{ collection_id: string }>(
@@ -1384,18 +1406,7 @@ export function createApp(s: HttpServices): Hono {
         if (current.state !== "failed")
           throw new WaypointError("conflict", "Revision is not failed");
         const descendants = await descendantsOf(s.queue, id);
-        const retried: string[] = [];
-        const now = Date.now();
-        await inSeries(descendants, async (revision) => {
-          const result = await s.queue.run(
-            "UPDATE pending_revisions SET state='pending',attempts=0,first_attempt_at=?,next_attempt_at=NULL,last_error=NULL,error_kind=NULL WHERE id=? AND state='failed'",
-            [now, revision],
-          );
-          if (result.changes) retried.push(revision);
-        });
-        await s.ingest.committer.refreshSyncing?.(root.collection_id);
-        s.ingest.committer.wake();
-        return { retried };
+        return { retried: await requeueFailed(s, root.collection_id, descendants) };
       }),
     );
   });
@@ -1524,6 +1535,26 @@ async function deleteUnusedBlobs(s: HttpServices, hashes: string[]): Promise<voi
     if (s.ingest.isBlobInUse(hash)) return;
     await s.blobs.delete(hash);
   });
+}
+/** Re-queues the failed ones of a collection's revisions, restarting their give-up clock; returns
+ *  their IDs. Call it under the collection's lock. */
+async function requeueFailed(
+  s: HttpServices,
+  collectionId: string,
+  ids: readonly string[],
+): Promise<string[]> {
+  const retried: string[] = [];
+  const now = Date.now();
+  await inSeries(ids, async (revision) => {
+    const result = await s.queue.run(
+      "UPDATE pending_revisions SET state='pending',attempts=0,first_attempt_at=?,next_attempt_at=NULL,last_error=NULL,error_kind=NULL WHERE id=? AND state='failed'",
+      [now, revision],
+    );
+    if (result.changes) retried.push(revision);
+  });
+  await s.ingest.committer.refreshSyncing?.(collectionId);
+  s.ingest.committer.wake();
+  return retried;
 }
 async function descendantsOf(db: Db, id: string): Promise<string[]> {
   const rows = await db.all<{ id: string; parent_revision_id: string | null }>(

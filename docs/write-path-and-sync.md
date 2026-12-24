@@ -140,7 +140,7 @@ These are idempotent and **never give up**:
 - **Failed revisions** stay in `queue.db`, and their blobs stay on disk. You can still view them on the tailnet, and they appear in the revision picker marked as failed and in `/api/status`.
   - **Retrying a failed revision** re-queues it along with its failed descendants. Retry sets `first_attempt_at` to the retry time, so the give-up clock restarts at Retry.
   - **Dropping a failed revision** removes it and its descendants, and queues deletion of any DR manifests already written.
-  - A bulk "retry all failed" operation is planned for later.
+  - **Retrying everything that failed** (`POST /api/queue/retry-failed`, Status's **Retry all N failed**) does the same for every failed revision, one collection at a time under its lock. Status also offers it for one collection with more than one failed revision.
 - Snapshots, bucket deletes, and purges follow the same 5–10 minute schedule but are never marked failed. Each has its own `next_attempt_at`, `attempts`, and `last_error` (an additive `queue.db` migration). Their errors appear in `/api/status`. A purge's blob-GC grace wait isn't an error: it only sets `next_attempt_at` (see [Purge](#purge)).
 - **An account-level 403 from the bucket** (bad or revoked credentials) pauses the committer and is reported in status. It doesn't fail every queued revision.
 
