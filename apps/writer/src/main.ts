@@ -1,18 +1,8 @@
-import { serve } from "@hono/node-server";
-import { createRenderers, CSV_LIMITS, TEXT_LIMITS } from "@waypoint/render";
-
-import { RerenderBackfill } from "./backfill.ts";
 import { BlobStore } from "./blob-store.ts";
 import { openBucket } from "./bucket.ts";
-import { WriterCommitter } from "./committer.ts";
 import { loadConfig } from "./config.ts";
-import { ownDataDirectory } from "./data-dir.ts";
-import { openDatabases } from "./db.ts";
-import { createApp } from "./http.ts";
-import { IngestService, type Renderer } from "./ingest.ts";
-import { migrate, waypointMigrations, queueMigrations, guardEnvironment } from "./migrations.ts";
-import { ReadModel } from "./read-model.ts";
-import { adaptRenderer, writerRenderers } from "./renderer.ts";
+import type { Renderer } from "./ingest.ts";
+import { writerRenderers } from "./renderer.ts";
 import {
   formatRerenderSummary,
   parseRerenderArgs,
@@ -22,6 +12,8 @@ import {
   type RerenderOptions,
 } from "./rerender.ts";
 import { restore } from "./restore.ts";
+import { startWriter } from "./serve.ts";
+import { openStore } from "./store.ts";
 import { SyncLoop } from "./sync-loop.ts";
 
 const command = process.argv[2] ?? "serve";
@@ -57,7 +49,7 @@ if (command === "rerender") {
   );
   process.exit(2);
 }
-let releaseDirectory: (() => Promise<void>) | undefined;
+let release: (() => Promise<void>) | undefined;
 try {
   const config = loadConfig();
   // Refused before the data directory is touched.
@@ -65,183 +57,62 @@ try {
     throw new Error(
       "restore needs cloud sync: with WAYPOINT_SYNC=off there is no cloud DB or bucket to restore from or into",
     );
-  releaseDirectory = await ownDataDirectory(config.dataDir);
-  const { waypoint, queue, syncClient } = await openDatabases(config);
-  await guardEnvironment(waypoint, syncClient, config.environment, config.sync);
-  await migrate(waypoint, waypointMigrations);
-  await migrate(queue, queueMigrations);
-  if (command === "restore") {
-    const bucket = openBucket(config);
-    const summary = await restore(
-      waypoint,
-      bucket,
-      new SyncLoop(queue, syncClient, Date.now, waypoint, { pushMs: 300_000 }),
-      restoreMode === "--merge" ? "merge" : "from-bucket",
-    );
-    console.log(JSON.stringify(summary));
-    await waypoint.close();
-    await queue.close();
-    await releaseDirectory();
-    process.exit(0);
-  }
-  const blobs = new BlobStore(config.dataDir, config.maxBlobBytes);
-  await blobs.sweepTemps();
-  if (rerenderOptions && rerenderRenderer) {
-    const bucket = config.sync ? openBucket(config) : undefined;
-    console.log(
-      formatRerenderSummary(
-        await rerender(waypoint, queue, blobs, rerenderRenderer, rerenderOptions, bucket),
-      ),
-    );
-    await waypoint.close();
-    await queue.close();
-    await releaseDirectory();
-    process.exit(0);
-  }
-  const reads = new ReadModel(waypoint, queue, config.baseUrl);
-  const ingest = new IngestService(
-    waypoint,
-    queue,
-    blobs,
-    reads,
-    syncClient,
-    undefined,
-    writerRenderers,
-    config.maxFiles,
-    config.maxRevisionBytes,
-  );
-  const bucket = config.sync ? openBucket(config) : undefined;
-  const syncLoop = new SyncLoop(queue, syncClient, Date.now, waypoint);
-  await syncLoop.load();
-  // Constructed after the committer (it wakes it); the committer reports commits to it.
-  let onCommitted: ((collectionId: string) => void) | undefined;
-  const committer = bucket
-    ? new WriterCommitter(
-        waypoint,
-        queue,
-        blobs,
-        bucket,
-        syncLoop,
-        ingest,
-        Date.now,
-        Math.random,
-        config.queueGiveUpHours,
-        undefined,
-        (collectionId) => {
-          reads.notifyRevision(collectionId);
-          onCommitted?.(collectionId);
-        },
-      )
-    : undefined;
-  // Its own render worker (one), started on first use and closed whenever the work runs out. A
-  // worker failure is no rendition (retried later), never a fallback over a good older rendition.
-  const backfillRenderers = createRenderers({ slots: 1, workerFailure: "decline" });
-  const backfill = new RerenderBackfill(
-    {
-      waypoint,
-      queue,
-      blobs,
-      bucket,
-      ingest,
-      committer,
-      ...(config.sync ? { syncLoop } : {}),
-      renderers: backfillRenderers.all.map(adaptRenderer),
-      closeRenderers: () => backfillRenderers.close(),
-    },
-    {
-      mode: config.rerender ?? "auto",
-      delayMs: (config.rerenderDelayMinutes ?? 45) * 60_000,
-      settledMs: (config.rerenderSettledDays ?? 30) * 86_400_000,
-      sync: config.sync,
-      maxSourceBytes: { text: TEXT_LIMITS.maxBytes, csv: CSV_LIMITS.maxBytes },
-    },
-  );
-  onCommitted = (collectionId) => backfill.collectionChanged(collectionId);
-  syncClient.onPullChanged = () => backfill.pullChanged();
-  if (committer) {
-    ingest.committer = committer;
-    syncLoop.start();
-    committer.wake();
-  }
-  if (!config.sync)
-    console.error(
-      "Local-only mode (WAYPOINT_SYNC=off): no cloud DB and no bucket backup. Everything lives only in WAYPOINT_DATA_DIR, and public share links can't be served.",
-    );
-  if (Boolean(config.publicBaseUrl) !== Boolean(config.shareTokenKey))
-    console.error(
-      config.publicBaseUrl
-        ? "WAYPOINT_SHARE_TOKEN_KEY is not set: existing links can be listed and revoked, but new links can't be created and URLs can't be shown"
-        : "Sharing is off: WAYPOINT_PUBLIC_BASE_URL is not set",
-    );
-  const shutdownController = new AbortController();
-  if (config.host === "0.0.0.0" || config.host === "::")
-    console.error(
-      "Warning: the writer listens on all interfaces and has no login. Publish only on loopback or a trusted private network. Avoid Docker host networking.",
-    );
-  const server = serve({
-    fetch: createApp({
-      ...(config.publicBaseUrl ? { publicBaseUrl: config.publicBaseUrl } : {}),
-      ...(config.shareTokenKey ? { shareTokenKey: config.shareTokenKey } : {}),
-      waypoint,
-      queue,
-      blobs,
-      reads,
-      ingest,
-      bucket,
-      committer,
-      backfill,
-      // With sync off nothing reaches a cloud: no push times, so links stay "activating" or
-      // "revoking" (not yet pushed) instead of pretending the local no-op push published them.
-      ...(config.sync ? { syncLoop } : {}),
-      environment: config.environment,
-      ...(config.build ? { build: config.build } : {}),
-      port: config.port,
-      shutdownSignal: shutdownController.signal,
-      ...(config.mcpTarballPath ? { mcpTarballPath: config.mcpTarballPath } : {}),
-      ...(config.mcpLauncherPath ? { mcpLauncherPath: config.mcpLauncherPath } : {}),
-      ...(config.mcpServerPath ? { mcpServerPath: config.mcpServerPath } : {}),
-      ...(config.mcpSkillPath ? { mcpSkillPath: config.mcpSkillPath } : {}),
-    }).fetch,
-    hostname: config.host ?? "127.0.0.1",
-    port: config.port,
-  });
-  console.log(`Waypoint writer listening on ${config.host ?? "127.0.0.1"}:${config.port}`);
-  // The delay runs from here; the survey starts now, in `off` mode too.
-  backfill.start();
-  let shuttingDown = false;
-  const shutdown = () => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    shutdownController.abort();
-    backfill.stop();
-    committer?.stop();
-    syncLoop.stop();
-    const timeout = setTimeout(() => process.exit(1), 10_000);
-    if ("closeIdleConnections" in server) server.closeIdleConnections();
-    server.close(() => {
-      void backfill
-        .drain()
-        .then(() => blobs.waitForIdle())
-        .then(() => committer?.drain())
-        .then(() => syncLoop.drain())
-        .then(() => blobs.sweepTemps())
-        .then(() => Promise.all([waypoint.close(), queue.close()]))
-        .then(async () => releaseDirectory?.())
-        .then(() => {
+  if (command === "serve") {
+    const writer = await startWriter(config);
+    let shuttingDown = false;
+    const shutdown = () => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      const timeout = setTimeout(() => process.exit(1), 10_000);
+      writer.stop().then(
+        () => {
           clearTimeout(timeout);
           process.exit(0);
-        })
-        .catch((error: unknown) => {
+        },
+        (error: unknown) => {
           console.error(error instanceof Error ? error.stack : "Shutdown failed");
           process.exit(1);
-        });
+        },
+      );
+    };
+    process.on("SIGINT", shutdown);
+    process.on("SIGTERM", shutdown);
+    // A writer that can't listen is of no use: end now, without waiting for its loops.
+    writer.listening.catch((error: unknown) => {
+      // Stopped before it listened: the shutdown decides the exit code.
+      if (shuttingDown) return;
+      console.error(error instanceof Error ? error.stack : "Could not listen");
+      process.exit(1);
     });
-    if ("closeAllConnections" in server) server.closeAllConnections();
-  };
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
+  } else {
+    const store = await openStore(config);
+    release = store.release;
+    const { waypoint, queue, syncClient } = store;
+    if (rerenderOptions && rerenderRenderer) {
+      const blobs = new BlobStore(config.dataDir, config.maxBlobBytes);
+      await blobs.sweepTemps();
+      const bucket = config.sync ? openBucket(config) : undefined;
+      console.log(
+        formatRerenderSummary(
+          await rerender(waypoint, queue, blobs, rerenderRenderer, rerenderOptions, bucket),
+        ),
+      );
+    } else {
+      const summary = await restore(
+        waypoint,
+        openBucket(config),
+        new SyncLoop(queue, syncClient, Date.now, waypoint, { pushMs: 300_000 }),
+        restoreMode === "--merge" ? "merge" : "from-bucket",
+      );
+      console.log(JSON.stringify(summary));
+    }
+    await waypoint.close();
+    await queue.close();
+    await release();
+    process.exit(0);
+  }
 } catch (error) {
-  await releaseDirectory?.();
+  await release?.();
   console.error(error instanceof Error ? error.message : "Startup failed");
   process.exitCode = 1;
 }
