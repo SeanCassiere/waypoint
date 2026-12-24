@@ -197,7 +197,7 @@ describe("supervise", () => {
       // The first build works, but by then the source is broken, and still settling.
       if (builds === 1) {
         await writeFile(join(scratch, "src", "server.ts"), "process.exit(1)");
-        await delay(20);
+        await delay(50);
       }
       return builds !== 2;
     });
@@ -256,6 +256,14 @@ describe("buildAssets", () => {
     await write("incomplete", "", "b.css");
     expect(await buildAssets(build, going)).toBe(false);
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("didn't make a.css"));
+    expect(await built()).toBe("one");
+    // A link's target would stay behind.
+    await write(
+      "linked",
+      'require("node:fs").symlinkSync("b.css", process.argv[2] + "/a.css");',
+      "b.css",
+    );
+    expect(await buildAssets(build, going)).toBe(false);
     expect(await built()).toBe("one");
     await write("two");
     expect(await buildAssets(build, going)).toBe(true);

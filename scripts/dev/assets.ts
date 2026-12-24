@@ -62,8 +62,10 @@ export async function buildAssets(
       console.error(log.trimEnd());
       return false;
     }
-    const made = await readdir(directory);
-    const missing = files.filter((name) => !made.includes(name));
+    const made = await readdir(directory, { withFileTypes: true });
+    const missing = files.filter(
+      (file) => !made.some((entry) => entry.name === file && entry.isFile()),
+    );
     if (missing.length > 0) {
       console.error(`${script} didn't make ${missing.join(", ")}`);
       return false;
