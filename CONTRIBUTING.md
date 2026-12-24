@@ -48,8 +48,8 @@ pnpm dev:stack                  # writer http://127.0.0.1:7440, reader http://12
 - Wrangler reloads the Worker when `apps/reader/src` changes. Nothing else is watched: after a change
   to the writer or a shared package, stop it and run it again, which rebuilds them.
 - If the writer, `tursodb` or Wrangler stops, the whole stack does. What Wrangler starts itself is
-  Wrangler's to look after: if the Worker stops responding after a Wrangler crash, restart
-  `pnpm dev:stack`.
+  Wrangler's to look after: if Wrangler reports that the Workers runtime crashed and the Worker stops
+  responding, restart `pnpm dev:stack`.
 - `no such table: turso_sync_last_change_id` from `tursodb` on the first start is harmless.
 - **It can't catch permission mistakes.** The stand-ins accept any token or signature, so a reader
   that tried to write, or a wrong credential, would only fail against the real services.
