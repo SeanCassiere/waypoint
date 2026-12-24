@@ -10,14 +10,22 @@ const SETTLE_MS = 100;
 /** How long a server may take to stop before it's killed. Its databases survive that. */
 const STOP_LIMIT_MS = 10_000;
 
-/** Calls `changed` once per burst of source changes in these files and under these directories. */
-export function watchSources(sources: string[], changed: () => void): () => void {
+/**
+ * Watches these files and everything under these directories. Calls `changing` at every source
+ * change, and `changed` once a burst of them has settled.
+ */
+export function watchSources(
+  sources: string[],
+  changing: () => void,
+  changed: () => void,
+): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const watchers = sources.map((source) => {
     // A file through its directory: saving often replaces the file, which would end its own watch.
     const file = statSync(source).isFile() ? basename(source) : undefined;
     return watch(file ? dirname(source) : source, { recursive: !file }, (_event, name) => {
       if (file ? name !== file : name !== null && !SOURCE_FILE.test(basename(name))) return;
+      changing();
       clearTimeout(timer);
       timer = setTimeout(changed, SETTLE_MS);
     }).on("error", (error) =>
@@ -45,8 +53,8 @@ export interface Supervised {
  * waiting wouldn't free a taken port. Later, a server that exits (say a syntax error halfway
  * through an edit) is started again at the next change.
  *
- * A change runs `build` while the old server is still up. If that fails, the old one stays up, with
- * what it read when it started, until a later change builds.
+ * A change runs `build` while the old server is still up. That one stays up, with what it read when
+ * it started, until a build works and no newer change (perhaps a broken one) has made it out of date.
  */
 export async function supervise({ start, build, sources, signal }: Supervised): Promise<number> {
   let changed: (() => void) | undefined;
@@ -54,12 +62,19 @@ export async function supervise({ start, build, sources, signal }: Supervised): 
     new Promise((resolve) => {
       changed = resolve;
     });
-  const unwatch = watchSources(sources, () => changed?.());
+  let outdated = false;
+  const unwatch = watchSources(
+    sources,
+    () => {
+      outdated = true;
+    },
+    () => changed?.(),
+  );
   const aborted = signal.aborted ? Promise.resolve() : once(signal, "abort");
   let wasReady = false;
   let code = 0;
   try {
-    // Kept across restarts: a change while building or stopping may be too late for that build.
+    // Kept across restarts: a change while the old server stops is too late for the last build.
     let change = nextChange();
     while (!signal.aborted) {
       const child = start();
@@ -87,8 +102,10 @@ export async function supervise({ start, build, sources, signal }: Supervised): 
       for (;;) {
         await Promise.race([change, aborted]);
         change = nextChange();
-        if (signal.aborted || (await build())) break;
-        if (!signal.aborted)
+        outdated = false;
+        const built = signal.aborted || (await build());
+        if (signal.aborted || (built && !outdated)) break;
+        if (!built)
           console.error("The build failed, so the server isn't restarted until a change fixes it.");
       }
       if (running) {

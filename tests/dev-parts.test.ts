@@ -191,19 +191,27 @@ describe("supervise", () => {
     await code;
   });
 
-  it("builds again for a change made during a build", async () => {
-    const build = vi
-      .fn<() => Promise<boolean>>()
-      .mockImplementationOnce(async () => {
-        await writeFile(join(scratch, "src", "server.ts"), stayUp);
-        await delay(300);
-        return true;
-      })
-      .mockResolvedValue(true);
+  it("keeps the server up for a change made during a build, however late", async () => {
+    let builds = 0;
+    const build = vi.fn<() => Promise<boolean>>().mockImplementation(async () => {
+      builds += 1;
+      // The first build works, but by then the source is broken, and still settling.
+      if (builds === 1) {
+        await writeFile(join(scratch, "src", "server.ts"), "process.exit(1)");
+        await delay(20);
+      }
+      return builds !== 2;
+    });
     const { server, code, stop, started } = await supervised(stayUp, build);
     await started(1);
     await writeFile(server, `${stayUp} `);
-    await vi.waitFor(() => expect(build).toHaveBeenCalledTimes(2), 3000);
+    await vi.waitFor(() =>
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining("The build failed")),
+    );
+    expect(console.log).not.toHaveBeenCalled();
+    await writeFile(server, stayUp);
+    await started(2);
+    expect(builds).toBe(3);
     stop.abort();
     await code;
   });
@@ -239,7 +247,9 @@ describe("buildAssets", () => {
   });
 
   it("leaves the last good files when a build fails, and reads the fixed script", async () => {
-    const { build, write } = await assetBuild();
+    const { build, write } = await assetBuild(
+      'require("node:fs").writeFileSync(process.argv[2] + "/a.css.map", "")',
+    );
     expect(await buildAssets(build, going)).toBe(true);
     await write("half", 'throw new Error("broken build")');
     expect(await buildAssets(build, going)).toBe(false);
@@ -247,6 +257,8 @@ describe("buildAssets", () => {
     expect(await readFile(join(build.output, "a.css"), "utf8")).toBe("one");
     await write("two");
     expect(await buildAssets(build, going)).toBe(true);
+    // Without the file only an earlier build made.
+    expect(await readdir(build.output)).toEqual(["a.css"]);
     expect(await readFile(join(build.output, "a.css"), "utf8")).toBe("two");
     expect(await readdir(build.temporary)).toEqual([]);
   });

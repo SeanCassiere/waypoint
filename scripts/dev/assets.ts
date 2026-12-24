@@ -15,8 +15,9 @@ export interface AssetBuild {
 /**
  * Runs the build in its own process, so it reads the script and its imports as they are now.
  * `output` changes only after the whole build worked, and each file is replaced in one step, so a
- * failed or stopped build, or another process reading, never meets half of one. Prints why a build
- * failed; returns whether it worked.
+ * failed or stopped build, or another process reading, never meets half of one. Then files the
+ * build no longer makes are removed, which turbo wouldn't do when it restores its own copy. Prints
+ * why a build failed; returns whether it worked.
  */
 export async function buildAssets(
   { script, output, temporary }: AssetBuild,
@@ -49,13 +50,18 @@ export async function buildAssets(
       return false;
     }
     await mkdir(output, { recursive: true });
-    for (const name of await readdir(directory))
-      await rename(join(directory, name), join(output, name));
+    const names = await readdir(directory);
+    for (const name of names) await rename(join(directory, name), join(output, name));
+    for (const name of await readdir(output))
+      if (!names.includes(name)) await rm(join(output, name), { recursive: true });
     return true;
   } catch (error) {
     console.error(error);
     return false;
   } finally {
-    if (directory) await rm(directory, { recursive: true, force: true });
+    if (directory)
+      await rm(directory, { recursive: true, force: true }).catch((error: unknown) =>
+        console.error(error),
+      );
   }
 }
