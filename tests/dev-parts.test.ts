@@ -52,17 +52,35 @@ describe("claimDevData", () => {
     expect(await readFile(join(scratch, name), "utf8")).toBe("kept");
   });
 
-  it("never writes its keys through a file that's already there", async () => {
+  it.each(["dev.json", "dev.json.tmp", "writer-lock.json.tmp", "writer/writer-lock.json.tmp"])(
+    "refuses a link at %s, --reset or not",
+    async (name) => {
+      const root = join(scratch, "root");
+      const elsewhere = join(scratch, "elsewhere");
+      await (
+        await claimDevData(root)
+      )();
+      await writeFile(join(root, "writer", "notes.md"), "kept");
+      const state = await readFile(join(root, "dev.json"), "utf8");
+      await writeFile(elsewhere, state);
+      await rm(join(root, name), { force: true });
+      await symlink(elsewhere, join(root, name));
+      for (const reset of [false, true])
+        await expect(claimDevData(root, { reset })).rejects.toThrow("is a link");
+      expect(await readFile(elsewhere, "utf8")).toBe(state);
+      expect(await readFile(join(root, "writer", "notes.md"), "utf8")).toBe("kept");
+    },
+  );
+
+  it("replaces its keys with a new file only it can read", async () => {
     await (
       await claimDevData(scratch)
     )();
-    const elsewhere = join(scratch, "elsewhere");
-    await writeFile(elsewhere, "kept");
-    await symlink(elsewhere, join(scratch, "dev.json.tmp"));
+    await writeFile(join(scratch, "dev.json.tmp"), "kept", { mode: 0o644 });
     await (
       await claimDevData(scratch, { reset: true })
     )();
-    expect(await readFile(elsewhere, "utf8")).toBe("kept");
+    expect(await readFile(join(scratch, "dev.json.tmp"), "utf8")).toBe("kept");
     expect((await stat(join(scratch, "dev.json"))).mode & 0o777).toBe(0o600);
   });
 

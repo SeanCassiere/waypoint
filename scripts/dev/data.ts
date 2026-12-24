@@ -92,6 +92,23 @@ const newState = (): DevState => ({
 });
 
 /**
+ * What's in a directory, or nothing if there isn't one. Refuses links: `pnpm dev` makes none, and
+ * writing or deleting through one would reach files outside its directory.
+ */
+async function names(directory: string): Promise<string[]> {
+  try {
+    const entries = await readdir(directory, { withFileTypes: true });
+    const link = entries.find((entry) => entry.isSymbolicLink());
+    if (link)
+      throw new Error(`${join(directory, link.name)} is a link, so ${directory} is left alone`);
+    return entries.map((entry) => entry.name);
+  } catch (error) {
+    if (hasCode(error, "ENOENT")) return [];
+    throw error;
+  }
+}
+
+/**
  * Takes the directory for this process until the returned function runs, creating it, or with
  * `reset` emptying it. Refuses a directory `pnpm dev` didn't make, so a mistyped `--data-dir`
  * can't change or delete anything else, and one another `pnpm dev` is using.
@@ -100,10 +117,7 @@ export async function claimDevData(
   root: string,
   { reset = false }: { reset?: boolean } = {},
 ): Promise<() => Promise<void>> {
-  const found = await readdir(root).catch((error: unknown): string[] => {
-    if (hasCode(error, "ENOENT")) return [];
-    throw error;
-  });
+  const found = await names(root);
   const existing = found.includes(STATE_FILE);
   if (!existing && found.some((name) => !LOCK.test(name)))
     throw new Error(
@@ -111,6 +125,7 @@ export async function claimDevData(
     );
   // Another program may have a dev.json too, so its contents have to be ours as well.
   if (existing) await readState(root);
+  await names(writerDirectory(root));
   const release = await ownDataDirectory(root, "pnpm dev");
   try {
     if (!existing) await writeState(root, newState());
