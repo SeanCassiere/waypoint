@@ -131,8 +131,17 @@ describe("the database translator", () => {
     ]);
     const down = await listen(() => new Response("oh no", { status: 500 }));
     expect((await cursor(down)).status).toBe(502);
-    const other = new Request("http://127.0.0.1/v3/pipeline", { method: "POST", body: "{}" });
-    expect((await cursorHandler(down)(other)).status).toBe(501);
+    for (const [path, body] of [
+      ["/v3/pipeline", { baton: null, requests: [] }],
+      ["/v3/cursor", { baton: "", batch: { steps: [] } }],
+      ["/v3/cursor", { baton: null, batch: { steps: [] }, unexpected: true }],
+    ] as const) {
+      const request = new Request(`http://127.0.0.1${path}`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      expect((await cursorHandler(down)(request)).status).toBe(501);
+    }
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("oh no"));
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("/v3/pipeline"));
   });

@@ -55,8 +55,10 @@ export function cursorHandler(server: string): (request: Request) => Promise<Res
     try {
       // The reader's own client and the pinned tursodb are the only two that talk here.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      const { baton, batch } = (await request.json()) as { baton: unknown; batch: unknown };
-      if (baton) return refuse(501, "a stream kept open between requests isn't supported");
+      const { baton, batch, ...rest } = (await request.json()) as Record<string, unknown>;
+      if (baton !== null) return refuse(501, "a stream kept open between requests isn't supported");
+      if (Object.keys(rest).length > 0)
+        return refuse(501, `a cursor request with ${Object.keys(rest).join(", ")} isn't supported`);
       const response = await fetch(`${server}/v2/pipeline`, {
         method: "POST",
         headers: { "content-type": "application/json" },

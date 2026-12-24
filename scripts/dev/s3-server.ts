@@ -61,9 +61,17 @@ export function s3Handler(
         if (request.headers.has("x-amz-decoded-content-length")) return unsupported();
         const condition = request.headers.get("if-none-match");
         if (condition !== null && condition !== "*") return unsupported();
-        if (condition && (await bucket.head(object)))
+        const body = new Uint8Array(await request.arrayBuffer());
+        if (!condition) await bucket.put(object, body, request.signal);
+        else if (await bucket.head(object))
           return failure(412, "PreconditionFailed", `${object} exists`);
-        await bucket.put(object, new Uint8Array(await request.arrayBuffer()), request.signal);
+        // Never replaces an object that appeared since.
+        else
+          await bucket.putIfAbsent(object, body, {
+            contentType: "",
+            contentLength: body.byteLength,
+            signal: request.signal,
+          });
         return new Response(null);
       }
       case "DELETE":

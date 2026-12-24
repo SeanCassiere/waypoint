@@ -108,6 +108,12 @@ async function checkFree(what: string, flag: string, port: number): Promise<void
 const ending = new AbortController();
 const STOPPED = "stopped by a signal";
 
+/**
+ * Wrangler's only sign that workerd died: it keeps running and starts another one, whose port may
+ * never answer again.
+ */
+const RUNTIME_CRASHED = "The Workers runtime crashed";
+
 interface Program {
   /** Signals the program and everything it started. */
   signal(name: "SIGTERM" | "SIGKILL"): void;
@@ -132,9 +138,14 @@ function start(name: string, command: string, args: string[], env: Record<string
     // A process group of its own, so Wrangler's children can be stopped with it.
     { cwd: repo, env, detached: true, stdio: ["ignore", "pipe", "pipe", "ipc"] },
   );
+  const died = (): void => ending.abort(new Error(`${name} stopped, so everything else does too`));
   for (const output of [child.stdout, child.stderr])
-    if (output) createInterface(output).on("line", (line) => console.log(`[${name}] ${line}`));
-  child.once("exit", () => ending.abort(new Error(`${name} stopped, so everything else does too`)));
+    if (output)
+      createInterface(output).on("line", (line) => {
+        console.log(`[${name}] ${line}`);
+        if (line.includes(RUNTIME_CRASHED)) died();
+      });
+  child.once("exit", died);
   programs[name] = {
     signal: (signal) => {
       try {

@@ -24,12 +24,19 @@ afterEach(async () => {
   await rm(scratch, { recursive: true, force: true });
 });
 
-/** Processes as [pid, parent, process group]. */
-const processes = (): number[][] =>
-  execFileSync("ps", ["-A", "-o", "pid=,ppid=,pgid="], { encoding: "utf8" })
+const processes = () =>
+  execFileSync("ps", ["-A", "-o", "pid=,ppid=,pgid=,comm="], { encoding: "utf8" })
     .trim()
     .split("\n")
-    .map((line) => line.trim().split(/\s+/).map(Number));
+    .map((line) => {
+      const [pid, parent, group, ...command] = line.trim().split(/\s+/);
+      return {
+        pid: Number(pid),
+        parent: Number(parent),
+        group: Number(group),
+        command: command.join(" "),
+      };
+    });
 
 describe("pnpm dev:stack", () => {
   it.skipIf(!process.env.TURSODB_BIN)(
@@ -79,18 +86,25 @@ describe("pnpm dev:stack", () => {
       expect(await stopDev(first)).toBe(0);
       await portsAreFree();
 
-      const again = run();
-      expect(await again.ready).toBe(sample);
-      // One of its programs dies: everything else goes with it, Wrangler's own children too.
-      const groups = processes().flatMap(([pid, parent]) =>
-        parent === again.child.pid ? [pid] : [],
-      );
-      expect(groups).toHaveLength(3);
-      process.kill(groups[0]!, "SIGKILL");
-      expect(await again.exited).toBe(1);
-      expect(again.output()).toContain("stopped, so everything else does too");
-      expect(processes().filter(([, , group]) => groups.includes(group))).toEqual([]);
-      await portsAreFree();
+      // One of its programs dies: everything else goes with it, Wrangler's own children too. When
+      // Wrangler's workerd dies, Wrangler itself keeps running.
+      for (const victim of ["a program", "workerd"]) {
+        const again = run();
+        expect(await again.ready).toBe(sample);
+        const before = processes();
+        const groups = before
+          .filter(({ parent }) => parent === again.child.pid)
+          .map(({ pid }) => pid);
+        expect(groups).toHaveLength(3);
+        const workerd = before.find(
+          ({ group, command }) => groups.includes(group) && command.endsWith("workerd"),
+        );
+        process.kill(victim === "workerd" ? workerd!.pid : groups[0]!, "SIGKILL");
+        expect(await again.exited).toBe(1);
+        expect(again.output()).toContain("stopped, so everything else does too");
+        expect(processes().filter(({ group }) => groups.includes(group))).toEqual([]);
+        await portsAreFree();
+      }
     },
     120_000,
   );
