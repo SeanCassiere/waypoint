@@ -126,20 +126,30 @@ interface Program {
 }
 const programs: Record<string, Program> = {};
 
-/** Starts a program with exactly this environment, besides the few harmless variables below. */
+/**
+ * What any child process gets of the shell's environment. An allowlist: the programs are the real
+ * cloud clients, so a setting forgotten in a list of what to remove could point them at a real
+ * account.
+ */
+const inherited: Record<string, string> = {};
+for (const key of ["PATH", "TMPDIR", "LANG", "TERM", "NO_COLOR", "FORCE_COLOR"]) {
+  const value = process.env[key];
+  if (value !== undefined) inherited[key] = value;
+}
+
+/** Starts a program with this environment, besides the inherited one above. */
 function start(name: string, command: string, args: string[], env: Record<string, string>): void {
   ending.signal.throwIfAborted();
-  // An allowlist: these are the real cloud clients, so a setting forgotten in a list of what to
-  // remove could point them at a real account.
-  for (const key of ["PATH", "TMPDIR", "LANG", "TERM", "NO_COLOR", "FORCE_COLOR"]) {
-    const value = process.env[key];
-    if (value !== undefined) env[key] ??= value;
-  }
   const child = spawn(
     process.execPath,
     [resolve(repo, "scripts/dev/tether.ts"), command, ...args],
     // A process group of its own, so Wrangler's children can be stopped with it.
-    { cwd: repo, env, detached: true, stdio: ["ignore", "pipe", "pipe", "ipc"] },
+    {
+      cwd: repo,
+      env: { ...inherited, ...env },
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe", "ipc"],
+    },
   );
   const died = (): void => ending.abort(stopped(name));
   for (const output of [child.stdout, child.stderr])
@@ -205,7 +215,9 @@ const listens = (port: number): Promise<boolean> =>
   });
 /** The process IDs of Wrangler's esbuilds, which bundle the Worker when its source changes. */
 async function esbuilds(group: number): Promise<string[]> {
-  const { stdout } = await promisify(execFile)("ps", ["-A", "-o", "pgid=,pid=,comm="]);
+  const { stdout } = await promisify(execFile)("ps", ["-A", "-o", "pgid=,pid=,comm="], {
+    env: inherited,
+  });
   return stdout.split("\n").flatMap((line) => {
     const [pgid, pid, command = ""] = line.trim().split(/\s+/);
     return pid && pgid === String(group) && command.endsWith("esbuild") ? [pid] : [];
@@ -218,11 +230,15 @@ async function esbuilds(group: number): Promise<string[]> {
  */
 async function breaksDown(group: number, port: number): Promise<void> {
   const seen = new Set<string>();
-  for (;;) {
+  let listened = false;
+  // Often while Wrangler starts, to see each of them soon after it appears.
+  for (let checks = 0; ; checks++) {
     const now = await esbuilds(group);
     for (const pid of now) seen.add(pid);
-    if (now.length < seen.size || !(await listens(port))) return;
-    await delay(1000);
+    const listening = await listens(port);
+    if (now.length < seen.size || (listened && !listening)) return;
+    listened = listening;
+    await delay(checks < 100 ? 100 : 1000);
   }
 }
 
@@ -241,7 +257,6 @@ async function standIn(fetch: (request: Request) => Promise<Response>) {
   return { url: loopback(address.port), close };
 }
 
-/** Starts everything, then fails if the reader breaks down. */
 async function run(
   root: string,
   ports: { writer: number; reader: number; turso: number },
@@ -327,13 +342,15 @@ async function run(
       CLOUDFLARE_CF_FETCH_ENABLED: "false",
     },
   );
+  breaksDown(programs.reader!.group, ports.reader).then(
+    () => ending.abort(stopped("reader")),
+    (error: unknown) => ending.abort(error),
+  );
   await Promise.all([
     answers("writer", `${writer}/api/status`, true),
     answers("reader", `${reader}/healthz`, true),
   ]);
 
-  // Before anyone is told it's ready.
-  const broken = breaksDown(programs.reader!.group, ports.reader);
   const url = await openSample(root, writer, {
     signal: ending.signal,
     owner: DEV_STACK,
@@ -347,8 +364,6 @@ async function run(
   console.log(
     `\n  Writer      ${writer}\n  Reader      ${reader}\n  Share link  ${url ?? "none: share a collection from the writer"}\n`,
   );
-  await broken;
-  throw stopped("reader");
 }
 
 async function main(): Promise<number> {
@@ -375,10 +390,9 @@ async function main(): Promise<number> {
   const cursor = await standIn(cursorHandler(loopback(ports.turso)));
   let failure: unknown;
   try {
-    await Promise.race([
-      once(ending.signal, "abort"),
-      run(root, ports, tursodb, s3.url, cursor.url),
-    ]);
+    const ended = once(ending.signal, "abort");
+    await Promise.race([ended, run(root, ports, tursodb, s3.url, cursor.url)]);
+    await ended;
   } catch (error) {
     failure = error;
   }

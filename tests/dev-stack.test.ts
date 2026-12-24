@@ -7,8 +7,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type DevProcess, FOREIGN_SETTINGS, freePort, startDev, stopDev } from "./dev-process.ts";
 import { checkShareFlow } from "./share-flow.ts";
@@ -88,30 +89,43 @@ describe("pnpm dev:stack", () => {
 
       // One of its programs dies: everything else goes with it, Wrangler's own children too.
       // Wrangler itself outlives those, and says nothing about some of them.
-      for (const [program, signal] of [
-        ["tursodb", "SIGKILL"],
-        ["workerd", "SIGKILL"],
-        ["workerd", "SIGTERM"],
-        ["esbuild", "SIGKILL"],
+      const samples = new Set<string>();
+      for (const [program, signal, when] of [
+        ["tursodb", "SIGKILL", "once it's ready"],
+        ["workerd", "SIGKILL", "once it's ready"],
+        ["workerd", "SIGTERM", "once it's ready"],
+        ["esbuild", "SIGKILL", "once it's ready"],
+        ["esbuild", "SIGKILL", "while it starts"],
       ] as const) {
         const again = run();
-        expect(await again.ready).toBe(sample);
-        const before = processes();
-        const groups = before
-          .filter(({ pid, parent, group }) => parent === again.child.pid && pid === group)
-          .map(({ pid }) => pid);
-        expect(groups).toHaveLength(3);
-        // The older workerd has the reader's port, and the older esbuild watches its source.
-        const [victim] = before
-          .filter(({ group, command }) => groups.includes(group) && command.endsWith(program))
-          .map(({ pid }) => pid)
-          .toSorted((one, other) => one - other);
-        process.kill(victim!, signal);
+        if (when === "once it's ready") samples.add(await again.ready);
+        const { groups, victim } = await vi.waitFor(
+          () => {
+            const before = processes();
+            const leaders = before
+              .filter(({ pid, parent, group }) => parent === again.child.pid && pid === group)
+              .map(({ pid }) => pid);
+            // The older workerd has the reader's port, and the older esbuild watches its source.
+            const [oldest] = before
+              .filter(({ group, command }) => leaders.includes(group) && command.endsWith(program))
+              .map(({ pid }) => pid)
+              .toSorted((one, other) => one - other);
+            expect(leaders).toHaveLength(3);
+            if (!oldest) throw new Error(`${program} isn't running`);
+            return { groups: leaders, victim: oldest };
+          },
+          { timeout: 20_000, interval: 50 },
+        );
+        // The stack looks every 100 ms while it starts.
+        if (when === "while it starts") await delay(300);
+        process.kill(victim, signal);
         expect(await again.exited).toBe(1);
         expect(again.output()).toContain("stopped, so everything else does too");
         expect(processes().filter(({ group }) => groups.includes(group))).toEqual([]);
         await portsAreFree();
       }
+      // The data and the share URL survived all of it.
+      expect([...samples]).toEqual([sample]);
     },
     120_000,
   );
