@@ -30,7 +30,7 @@ Re-checked on 0.8.3 (2026-10-24, Linux x64, Node 24): the writer's sync tests pa
 - **Node 24 and Node 26 on Linux x64** install and run the native sync package with pnpm 11, against both a local sync server and the dev cloud DB. Turso Sync on macOS arm64 is still untested; it matters only if the Mac ever runs a writer.
 - **`queue.db` uses `@tursodatabase/database`**, the same engine without sync, in its own file and connection in the same process as the synced `waypoint.db` (D34). `node:sqlite` also worked and is the fallback.
 - **The serverless client reads a Sync DB.** `@tursodatabase/serverless` accepts the `turso://` URL directly (it normalizes to HTTPS) or an explicit `https://` URL. The reader depends on this; read-only tokens and the Workers runtime were verified later, in phase 2.
-- **A local `tursodb` can't serve the serverless client by itself** (checked on `tursodb` 0.8.3 with `@tursodatabase/serverless` 1.4.1, 2026-12-25, Linux x64). The client only calls `POST /v3/cursor` and `POST /v3/pipeline`; `tursodb --sync-server` answers both with 404. Besides the sync endpoints it has `/v2/pipeline`, which takes only `execute` and `batch` requests (`close` is a 500). The reader's queries only use `/v3/cursor`, whose batch translates directly to a `/v2/pipeline` `batch`, so `pnpm dev:stack` puts a translator in between (`scripts/dev/turso-cursor.ts`, D96). Turso Cloud serves `/v3` itself. When upgrading `tursodb`, check whether it does too: then the translator can go.
+- **A local `tursodb` can't serve the serverless client by itself** (checked on `tursodb` 0.8.3 with `@tursodatabase/serverless` 1.4.1, 2026-12-25, Linux x64). The client only calls `POST /v3/cursor` and `POST /v3/pipeline`; `tursodb --sync-server` answers both with 404. Besides the sync endpoints it has `/v2/pipeline`, which takes only `execute` and `batch` requests (`close` is a 500). The reader's queries only use `/v3/cursor`, whose batch translates directly to a `/v2/pipeline` `batch`, so `pnpm dev:stack` puts a translator in between (`scripts/dev/turso-cursor.ts`, D96). Turso Cloud serves `/v3` itself.
 - **API shape** (0.8.2, unchanged in 0.8.3): `connect({ path, url, authToken })`, `await db.prepare(sql)`, `push()`, `pull()` (returns whether anything changed), `checkpoint()`, `close()`.
 
 ## R2 conditional PUT (S3)
@@ -40,6 +40,16 @@ Re-checked on 0.8.3 (2026-10-24, Linux x64, Node 24): the writer's sync tests pa
 ## Migration rehearsal (S4)
 
 An additive migration (guarded `ADD COLUMN`, `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, recorded in `schema_migrations`) applied on replica A, pushed, pulled by replica B, and re-run on both, converged: identical schema, one migration row, and data written by each side under the new schema. This validates **serialized** rollout (one writer migrates first). Simultaneous DDL from two writers was not tested. `apps/writer/tests/sync.test.ts` now repeats the two-replica check for the real migration set; see [data-model.md](data-model.md#migrations).
+
+## Upgrading `tursodb`
+
+Dependabot updates the `@tursodatabase/*` packages, but not the `tursodb` binary that the sync tests and `pnpm dev:stack` run. To move it:
+
+1. In `scripts/fetch-tursodb.sh`, change the version and all three SHA-256s, which GitHub shows for each release asset.
+2. Run the script again. It replaces the binary in `.tools/`.
+3. With `TURSODB_BIN` set, run the sync tests and the `pnpm dev:stack` test: `pnpm turbo run test --filter=@waypoint/writer --filter=@waypoint/integration-tests`. Both tasks declare the script as an input, so turbo doesn't reuse results from the old version.
+4. Check whether `tursodb` now serves `/v3/cursor` itself. If it does, remove the translator (`scripts/dev/turso-cursor.ts`).
+5. Record above what was re-checked.
 
 ## Still unverified
 
