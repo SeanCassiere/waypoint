@@ -8,7 +8,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { type DevProcess, FOREIGN_SETTINGS, freePort, startDev, stopDev } from "./dev-process.ts";
 import { checkShareFlow } from "./share-flow.ts";
@@ -25,16 +25,16 @@ afterEach(async () => {
 });
 
 const processes = () =>
-  execFileSync("ps", ["-A", "-o", "pid=,ppid=,pgid=,comm="], { encoding: "utf8" })
+  execFileSync("ps", ["-A", "-o", "pid=,ppid=,pgid=,args="], { encoding: "utf8" })
     .trim()
     .split("\n")
     .map((line) => {
-      const [pid, parent, group, ...command] = line.trim().split(/\s+/);
+      const [pid, parent, group, ...args] = line.trim().split(/\s+/);
       return {
         pid: Number(pid),
         parent: Number(parent),
         group: Number(group),
-        command: command.join(" "),
+        args: args.join(" "),
       };
     });
 
@@ -86,46 +86,27 @@ describe("pnpm dev:stack", () => {
       expect(await stopDev(first)).toBe(0);
       await portsAreFree();
 
-      // One of its programs dies: everything else goes with it, Wrangler's own children too.
-      // Wrangler itself outlives those, and says nothing about some of them.
-      const samples = new Set<string>();
-      for (const [program, signal, when] of [
-        ["tursodb", "SIGKILL", "once it's ready"],
-        ["workerd", "SIGKILL", "once it's ready"],
-        ["workerd", "SIGTERM", "once it's ready"],
-        ["esbuild", "SIGKILL", "once it's ready"],
-        ["esbuild", "SIGKILL", "while it starts"],
-      ] as const) {
+      // One of its programs dies: everything else goes with it, and so does what Wrangler started.
+      for (const program of ["--sync-server", "/wrangler.js dev"]) {
         const again = run();
-        if (when === "once it's ready") samples.add(await again.ready);
-        const { groups, victim } = await vi.waitFor(
-          () => {
-            const before = processes();
-            const leaders = before
-              .filter(({ pid, parent, group }) => parent === again.child.pid && pid === group)
-              .map(({ pid }) => pid);
-            const found = before
-              .filter(({ group, command }) => leaders.includes(group) && command.endsWith(program))
-              .map(({ pid }) => pid)
-              .toSorted((one, other) => one - other);
-            expect(leaders).toHaveLength(3);
-            // The older workerd has the reader's port, and the older esbuild watches its source.
-            // The newer one appears just before the reader first answers.
-            const chosen = when === "while it starts" ? found[1] : found[0];
-            if (!chosen) throw new Error(`${program} isn't running`);
-            return { groups: leaders, victim: chosen };
-          },
-          { timeout: 20_000, interval: 20 },
+        // The data and the share URL survive.
+        expect(await again.ready).toBe(sample);
+        const before = processes();
+        // Each program is the child of a tether.ts that leads its process group.
+        const groups = before
+          .filter(({ pid, parent, group }) => parent === again.child.pid && pid === group)
+          .map(({ pid }) => pid);
+        expect(groups).toHaveLength(3);
+        const victims = before.filter(
+          ({ parent, args }) => groups.includes(parent) && args.includes(program),
         );
-        process.kill(victim, signal);
+        expect(victims).toHaveLength(1);
+        process.kill(victims[0]!.pid, "SIGKILL");
         expect(await again.exited).toBe(1);
         expect(again.output()).toContain("stopped, so everything else does too");
-        expect(again.output().includes("Share link")).toBe(when === "once it's ready");
         expect(processes().filter(({ group }) => groups.includes(group))).toEqual([]);
         await portsAreFree();
       }
-      // The data and the share URL survived all of it.
-      expect([...samples]).toEqual([sample]);
     },
     120_000,
   );

@@ -5,16 +5,16 @@
 // Local programs stand in for the cloud (docs/trust-model.md): `tursodb` for Turso, with a
 // translator for the one endpoint it lacks (turso-cursor.ts), and a directory for the bucket
 // (s3-server.ts). Every address is 127.0.0.1, and no setting of the shell reaches a child process.
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
-import { connect, createServer } from "node:net";
+import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { parseArgs, promisify } from "node:util";
+import { parseArgs } from "node:util";
 
 import { serve } from "@hono/node-server";
 
@@ -108,16 +108,7 @@ async function checkFree(what: string, flag: string, port: number): Promise<void
 const ending = new AbortController();
 const STOPPED = "stopped by a signal";
 
-/**
- * Wrangler outlives the programs it starts. When workerd crashes it says this and starts another
- * one, which may never answer. Of the rest it says nothing (`readerIsWhole` notices).
- */
-const RUNTIME_CRASHED = "The Workers runtime crashed";
-const stopped = (name: string): Error => new Error(`${name} stopped, so everything else does too`);
-
 interface Program {
-  /** The process group of the program and everything it started. */
-  group: number;
   /** Signals the program and everything it started. */
   signal(name: "SIGTERM" | "SIGKILL"): void;
   exited: Promise<unknown>;
@@ -126,45 +117,28 @@ interface Program {
 }
 const programs: Record<string, Program> = {};
 
-/**
- * What any child process gets of the shell's environment. An allowlist: the programs are the real
- * cloud clients, so a setting forgotten in a list of what to remove could point them at a real
- * account.
- */
-const inherited: Record<string, string> = {};
-for (const key of ["PATH", "TMPDIR", "LANG", "TERM", "NO_COLOR", "FORCE_COLOR"]) {
-  const value = process.env[key];
-  if (value !== undefined) inherited[key] = value;
-}
-
-/** Starts a program with this environment, besides the inherited one above. */
+/** Starts a program with exactly this environment, besides the few harmless variables below. */
 function start(name: string, command: string, args: string[], env: Record<string, string>): void {
   ending.signal.throwIfAborted();
+  // An allowlist: these are the real cloud clients, so a setting forgotten in a list of what to
+  // remove could point them at a real account.
+  for (const key of ["PATH", "TMPDIR", "LANG", "TERM", "NO_COLOR", "FORCE_COLOR"]) {
+    const value = process.env[key];
+    if (value !== undefined) env[key] ??= value;
+  }
   const child = spawn(
     process.execPath,
     [resolve(repo, "scripts/dev/tether.ts"), command, ...args],
     // A process group of its own, so Wrangler's children can be stopped with it.
-    {
-      cwd: repo,
-      env: { ...inherited, ...env },
-      detached: true,
-      stdio: ["ignore", "pipe", "pipe", "ipc"],
-    },
+    { cwd: repo, env, detached: true, stdio: ["ignore", "pipe", "pipe", "ipc"] },
   );
-  const died = (): void => ending.abort(stopped(name));
   for (const output of [child.stdout, child.stderr])
-    if (output)
-      createInterface(output).on("line", (line) => {
-        console.log(`[${name}] ${line}`);
-        if (line.includes(RUNTIME_CRASHED)) died();
-      });
-  child.once("exit", died);
-  const group = child.pid!;
+    if (output) createInterface(output).on("line", (line) => console.log(`[${name}] ${line}`));
+  child.once("exit", () => ending.abort(new Error(`${name} stopped, so everything else does too`)));
   programs[name] = {
-    group,
     signal: (signal) => {
       try {
-        process.kill(-group, signal);
+        process.kill(-child.pid!, signal);
       } catch (error) {
         // The whole group is gone already.
         if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
@@ -204,37 +178,6 @@ async function answers(what: string, url: string, healthy: boolean): Promise<voi
     await delay(50);
   }
   throw new Error(`The ${what} didn't start within ${START_LIMIT_MS / 1000} s`);
-}
-
-const listens = (port: number): Promise<boolean> =>
-  new Promise((settle) => {
-    const socket = connect(port, "127.0.0.1", () => settle(true)).once("error", () =>
-      settle(false),
-    );
-    socket.once("connect", () => socket.destroy());
-  });
-/**
- * How many esbuilds Wrangler (4.176) runs, from before the Worker first answers until it stops. If
- * an upgrade changes that, the stack no longer starts: correct this.
- */
-const ESBUILDS = 2;
-/**
- * Whether Wrangler still has the reader's port and its esbuilds. Without those it would go on
- * serving old code without a word. Reloading the Worker replaces neither.
- */
-async function readerIsWhole(group: number, port: number): Promise<boolean> {
-  const { stdout } = await promisify(execFile)("ps", ["-A", "-o", "pgid=,comm="], {
-    env: inherited,
-  });
-  const esbuilds = stdout.split("\n").filter((line) => {
-    const [pgid, command = ""] = line.trim().split(/\s+/);
-    return pgid === String(group) && command.endsWith("esbuild");
-  });
-  return esbuilds.length >= ESBUILDS && (await listens(port));
-}
-async function watchReader(group: number, port: number): Promise<void> {
-  while (await readerIsWhole(group, port)) await delay(1000);
-  throw stopped("reader");
 }
 
 /** Serves a stand-in from this process, on any free port. */
@@ -342,9 +285,6 @@ async function run(
     answers("reader", `${reader}/healthz`, true),
   ]);
 
-  const { group } = programs.reader!;
-  watchReader(group, ports.reader).catch((error: unknown) => ending.abort(error));
-
   const url = await openSample(root, writer, {
     signal: ending.signal,
     owner: DEV_STACK,
@@ -355,8 +295,6 @@ async function run(
     return "unavailable, see the error above";
   });
   ending.signal.throwIfAborted();
-  // Not left to the watch, which looks once a second.
-  if (!(await readerIsWhole(group, ports.reader))) throw stopped("reader");
   console.log(
     `\n  Writer      ${writer}\n  Reader      ${reader}\n  Share link  ${url ?? "none: share a collection from the writer"}\n`,
   );
