@@ -2,25 +2,38 @@
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export interface AssetBuild {
   /** A build script that writes its files into the directory it's given. */
   script: string;
-  /** Where the files go once all of them are built. */
+  /** The files the server needs from it. */
+  files: string[];
+  /** Where they go once all of them are built. */
   output: string;
   /** Where to build them first: a directory on the same file system as `output`. */
   temporary: string;
 }
 
+const inRepo = (path: string): string => fileURLToPath(new URL(`../../${path}`, import.meta.url));
+
+/** What apps/writer/src/viewer/assets.ts reads. */
+export const VIEWER_ASSETS: AssetBuild = {
+  script: inRepo("apps/writer/viewer.build.ts"),
+  files: ["viewer-client.browser.js", "viewer-pages.browser.js", "viewer.css"],
+  output: inRepo("apps/writer/dist/viewer"),
+  temporary: inRepo(".dev"),
+};
+
 /**
  * Runs the build in its own process, so it reads the script and its imports as they are now.
  * `output` changes only after the whole build worked, and each file is replaced in one step, so a
- * failed or stopped build, or another process reading, never meets half of one. Then files the
- * build no longer makes are removed, which turbo wouldn't do when it restores its own copy. Prints
- * why a build failed; returns whether it worked.
+ * failed or stopped build, or another process reading, never meets half of one. Anything else the
+ * script makes (say a source map being tried out) stays out of `output`, because turbo wouldn't
+ * remove it later. Prints why a build failed; returns whether it worked.
  */
 export async function buildAssets(
-  { script, output, temporary }: AssetBuild,
+  { script, files, output, temporary }: AssetBuild,
   signal: AbortSignal,
 ): Promise<boolean> {
   let directory: string | undefined;
@@ -49,11 +62,14 @@ export async function buildAssets(
       console.error(log.trimEnd());
       return false;
     }
+    const made = await readdir(directory);
+    const missing = files.filter((name) => !made.includes(name));
+    if (missing.length > 0) {
+      console.error(`${script} didn't make ${missing.join(", ")}`);
+      return false;
+    }
     await mkdir(output, { recursive: true });
-    const names = await readdir(directory);
-    for (const name of names) await rename(join(directory, name), join(output, name));
-    for (const name of await readdir(output))
-      if (!names.includes(name)) await rm(join(output, name), { recursive: true });
+    for (const name of files) await rename(join(directory, name), join(output, name));
     return true;
   } catch (error) {
     console.error(error);

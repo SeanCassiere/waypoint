@@ -10,7 +10,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { buildAssets } from "./assets.ts";
+import { buildAssets, VIEWER_ASSETS } from "./assets.ts";
 import { claimDevData, isInside } from "./data.ts";
 import { supervise } from "./supervisor.ts";
 
@@ -34,12 +34,6 @@ const SOURCES = [
   "packages/ui/src",
   "scripts/dev",
 ].map((path) => resolve(repo, path));
-
-const VIEWER_ASSETS = {
-  script: resolve(repo, "apps/writer/viewer.build.ts"),
-  output: resolve(repo, "apps/writer/dist/viewer"),
-  temporary: resolve(repo, ".dev"),
-};
 
 function options() {
   const { values } = parseArgs({

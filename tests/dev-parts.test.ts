@@ -15,12 +15,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ownDataDirectory } from "../apps/writer/src/data-dir.ts";
-import { buildAssets } from "../scripts/dev/assets.ts";
+import { buildAssets, VIEWER_ASSETS } from "../scripts/dev/assets.ts";
 import { claimDevData } from "../scripts/dev/data.ts";
 import { FileBucket } from "../scripts/dev/file-bucket.ts";
 import { supervise } from "../scripts/dev/supervisor.ts";
@@ -217,16 +216,17 @@ describe("supervise", () => {
   });
 });
 
-/** A build whose script writes a file, then runs `rest`. */
+/** A build that needs a.css, whose script writes the file it's told to, then runs `rest`. */
 async function assetBuild(rest = "") {
   const script = join(scratch, "build.ts");
-  const write = (content: string, then = "") =>
+  const write = (content: string, then = "", name = "a.css") =>
     writeFile(
       script,
-      `require("node:fs").writeFileSync(process.argv[2] + "/a.css", "${content}");${then}`,
+      `require("node:fs").writeFileSync(process.argv[2] + "/${name}", "${content}");${then}`,
     );
   await write("one", rest);
-  const build = { script, output: join(scratch, "output"), temporary: join(scratch, "temporary") };
+  const output = join(scratch, "output");
+  const build = { script, files: ["a.css"], output, temporary: join(scratch, "temporary") };
   return { build, write };
 }
 
@@ -234,33 +234,43 @@ describe("buildAssets", () => {
   const going = new AbortController().signal;
 
   it("makes the same files as build:viewer", async () => {
-    const writer = fileURLToPath(new URL("../apps/writer/", import.meta.url));
     const output = join(scratch, "output");
-    const script = join(writer, "viewer.build.ts");
-    expect(await buildAssets({ script, output, temporary: scratch }, going)).toBe(true);
-    const names = (await readdir(join(writer, "dist/viewer"))).toSorted();
+    const build = { ...VIEWER_ASSETS, output, temporary: scratch };
+    expect(await buildAssets(build, going)).toBe(true);
+    const names = (await readdir(VIEWER_ASSETS.output)).toSorted();
     expect((await readdir(output)).toSorted()).toEqual(names);
     for (const name of names)
       expect(await readFile(join(output, name))).toEqual(
-        await readFile(join(writer, "dist/viewer", name)),
+        await readFile(join(VIEWER_ASSETS.output, name)),
       );
   });
 
   it("leaves the last good files when a build fails, and reads the fixed script", async () => {
-    const { build, write } = await assetBuild(
-      'require("node:fs").writeFileSync(process.argv[2] + "/a.css.map", "")',
-    );
+    const { build, write } = await assetBuild();
+    const built = () => readFile(join(build.output, "a.css"), "utf8");
     expect(await buildAssets(build, going)).toBe(true);
     await write("half", 'throw new Error("broken build")');
     expect(await buildAssets(build, going)).toBe(false);
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("broken build"));
-    expect(await readFile(join(build.output, "a.css"), "utf8")).toBe("one");
+    expect(await built()).toBe("one");
+    await write("incomplete", "", "b.css");
+    expect(await buildAssets(build, going)).toBe(false);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("didn't make a.css"));
+    expect(await built()).toBe("one");
     await write("two");
     expect(await buildAssets(build, going)).toBe(true);
-    // Without the file only an earlier build made.
-    expect(await readdir(build.output)).toEqual(["a.css"]);
-    expect(await readFile(join(build.output, "a.css"), "utf8")).toBe("two");
+    expect(await built()).toBe("two");
     expect(await readdir(build.temporary)).toEqual([]);
+  });
+
+  it("adds and removes nothing else in the output directory", async () => {
+    const { build } = await assetBuild(
+      'require("node:fs").writeFileSync(process.argv[2] + "/a.css.map", "")',
+    );
+    await mkdir(build.output);
+    await writeFile(join(build.output, "neighbour"), "kept");
+    expect(await buildAssets(build, going)).toBe(true);
+    expect((await readdir(build.output)).toSorted()).toEqual(["a.css", "neighbour"]);
   });
 
   it("stops at once when pnpm dev does, leaving nothing behind", async () => {
