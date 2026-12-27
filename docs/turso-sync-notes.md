@@ -43,7 +43,7 @@ An additive migration (guarded `ADD COLUMN`, `CREATE TABLE IF NOT EXISTS`, `CREA
 
 ## Upgrading `tursodb`
 
-After an `@tursodatabase/*` update alone, do steps 3 and 5. Dependabot updates the `@tursodatabase/*` packages, but not the `tursodb` binary that the sync tests and `pnpm dev:stack` run. To move it:
+After an `@tursodatabase/*` update alone, do steps 2, 3 and 5. Dependabot updates the `@tursodatabase/*` packages, but not the `tursodb` binary that the sync tests and `pnpm dev:stack` run. To move it:
 
 1. In `scripts/fetch-tursodb.sh`, change the version and all three SHA-256s, which GitHub shows for each release asset. That's the only copy of the version: everyone's older binary is refused from then on (`scripts/tursodb.ts`), until they run the script again.
 2. Run the script. It replaces the binary in `.tools/`.

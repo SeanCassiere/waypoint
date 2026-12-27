@@ -112,34 +112,38 @@ describe("pnpm dev:stack", () => {
     120_000,
   );
 
-  it("says when tursodb is the wrong version or a port is taken, before it touches any data", async () => {
-    // It only ever gets as far as asking this one for its version.
-    const tursodb = join(scratch, "tursodb");
-    const answer = (version: string) =>
-      writeFile(tursodb, `#!/bin/sh\necho "Turso ${version}"\n`, { mode: 0o755 });
-    await answer("0.0.1");
-    const outdated = startDev("stack.ts", [`--data-dir=${join(scratch, "stack")}`], {
-      TURSODB_BIN: tursodb,
-    });
-    running.push(outdated);
-    expect(await outdated.exited).toBe(1);
-    expect(outdated.output()).toContain("tursodb is 0.0.1, but this checkout needs");
-    await answer(pinnedVersion());
+  it.skipIf(process.platform === "win32")(
+    "says when tursodb is the wrong version or a port is taken, before it touches any data",
+    async () => {
+      // It only ever gets as far as asking this one for its version.
+      const tursodb = join(scratch, "tursodb");
+      const answer = (version: string) =>
+        writeFile(tursodb, `#!/bin/sh\necho "Turso ${version}"\n`, { mode: 0o755 });
+      await answer("0.0.1");
+      const outdated = startDev("stack.ts", [`--data-dir=${join(scratch, "stack")}`], {
+        TURSODB_BIN: tursodb,
+      });
+      running.push(outdated);
+      expect(await outdated.exited).toBe(1);
+      expect(outdated.output()).toContain("tursodb is 0.0.1, but this checkout needs");
+      await answer(pinnedVersion());
 
-    const taken = createServer();
-    const port = await freePort();
-    await new Promise<void>((resolve) => taken.listen(port, "127.0.0.1", resolve));
-    try {
-      const { exited, output } = startDev(
-        "stack.ts",
-        [`--data-dir=${join(scratch, "stack")}`, `--port=${port}`],
-        { TURSODB_BIN: tursodb },
-      );
-      expect(await exited).toBe(1);
-      expect(output()).toContain(`Port ${port} is taken, so the writer can't start`);
-    } finally {
-      await new Promise<void>((resolve) => taken.close(() => resolve()));
-    }
-    expect(existsSync(join(scratch, "stack"))).toBe(false);
-  }, 30_000);
+      const taken = createServer();
+      const port = await freePort();
+      await new Promise<void>((resolve) => taken.listen(port, "127.0.0.1", resolve));
+      try {
+        const { exited, output } = startDev(
+          "stack.ts",
+          [`--data-dir=${join(scratch, "stack")}`, `--port=${port}`],
+          { TURSODB_BIN: tursodb },
+        );
+        expect(await exited).toBe(1);
+        expect(output()).toContain(`Port ${port} is taken, so the writer can't start`);
+      } finally {
+        await new Promise<void>((resolve) => taken.close(() => resolve()));
+      }
+      expect(existsSync(join(scratch, "stack"))).toBe(false);
+    },
+    30_000,
+  );
 });

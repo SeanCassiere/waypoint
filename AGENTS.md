@@ -91,7 +91,7 @@ Whichever it is:
 
 - **In your own runs of `pnpm dev` and `pnpm dev:stack`, pass a scratch `--data-dir` and free ports** (`--port`, `--reader-port` and, for `dev:stack`, `--turso-port`), so you don't disturb one the user has open.
 - **Without `TURSODB_BIN` a green `pnpm test` or `pnpm check` hasn't run the sync tests or the `pnpm dev:stack` test.** It ends with a line saying they were skipped. Set the variable in the same command, since an `export` may not outlive your shell call.
-- **If `tursodb` is the wrong version**, both stop and say what to run: `scripts/tursodb.ts` compares the binary with the version `scripts/fetch-tursodb.sh` pins, which can move when you pull or switch branches.
+- **If `tursodb` is the wrong version**, those tests fail and `pnpm dev:stack` stops, saying what to run: `scripts/tursodb.ts` compares the binary with the version `scripts/fetch-tursodb.sh` pins, which can move when you pull or switch branches.
 - Before a PR: `pnpm check` and `pnpm build`.
 
 Details:

@@ -4,7 +4,7 @@
 // version's. This compares versions only; the script is what checks the download's SHA-256.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const CHECKOUT = fileURLToPath(new URL("../", import.meta.url));
@@ -18,7 +18,7 @@ const TARGETS: Partial<Record<string, string>> = {
 };
 const target = TARGETS[`${process.platform}-${process.arch}`];
 /** Where the script puts the binary, in a checkout. */
-const fetched = target && `.tools/turso_cli-${target}/tursodb`;
+export const fetched: string | undefined = target && `.tools/turso_cli-${target}/tursodb`;
 
 /** The version scripts/fetch-tursodb.sh pins, which is its only copy. */
 export function pinnedVersion(checkout: string = CHECKOUT): string {
@@ -36,6 +36,8 @@ function problem(binary: string, needed: string): string | undefined {
   try {
     output = execFileSync(binary, ["--version"], {
       encoding: "utf8",
+      // `pnpm dev:stack` keeps the shell's settings from everything it runs.
+      env: { PATH: process.env.PATH },
       stdio: ["ignore", "pipe", "ignore"],
       timeout: 10_000,
     });
@@ -50,10 +52,6 @@ function problem(binary: string, needed: string): string | undefined {
 }
 
 const real = (path: string): string => (existsSync(path) ? realpathSync(path) : path);
-function isInside(path: string, directory: string): boolean {
-  const way = relative(directory, path);
-  return !way.startsWith("..") && !isAbsolute(way);
-}
 
 /**
  * The tursodb to run: TURSODB_BIN, or where scripts/fetch-tursodb.sh puts it. Throws, saying what
@@ -70,12 +68,12 @@ export function findTursodb({
   const binary = chosen ? resolve(chosen) : join(checkout, fetched!);
   const wrong = problem(binary, pinnedVersion(checkout));
   if (!wrong) return binary;
-  const tools = join(checkout, ".tools");
-  const own = !chosen || isInside(binary, tools) || isInside(real(binary), real(tools));
+  const own = fetched && join(checkout, fetched);
   // Fetching wouldn't change a binary that's somewhere else.
-  const elsewhere = own
-    ? ""
-    : ` TURSODB_BIN is ${chosen}, which isn't this checkout's copy: also set it to the path that prints, or unset it for pnpm dev:stack.`;
+  const elsewhere =
+    own && (binary === own || real(binary) === real(own))
+      ? ""
+      : ` TURSODB_BIN is ${chosen}, which isn't this checkout's copy: also set it to the path that prints, or unset it for pnpm dev:stack.`;
   throw new Error(`${wrong} Run \`${FETCH}\`.${elsewhere}`);
 }
 
@@ -94,4 +92,13 @@ export function teardown(): void {
   );
 }
 
-if (import.meta.main) teardown();
+// After `pnpm test`. The check is for results turbo replayed from its cache, which ran no test.
+if (import.meta.main) {
+  try {
+    if (process.env.TURSODB_BIN) findTursodb();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  }
+  teardown();
+}

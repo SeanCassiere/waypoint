@@ -6,7 +6,12 @@ import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { findTursodb, pinnedVersion, teardown } from "../scripts/tursodb.ts";
+import {
+  fetched as fetchedPath,
+  findTursodb,
+  pinnedVersion,
+  teardown,
+} from "../scripts/tursodb.ts";
 
 let scratch: string;
 let checkout: string;
@@ -15,7 +20,7 @@ let fetched: string;
 beforeEach(async () => {
   scratch = await mkdtemp(join(tmpdir(), "waypoint-tursodb-"));
   checkout = join(scratch, "checkout");
-  fetched = join(checkout, ".tools/turso_cli-somewhere/tursodb");
+  fetched = join(checkout, fetchedPath ?? "");
   await mkdir(join(checkout, "scripts"), { recursive: true });
   await writeFile(join(checkout, "scripts/fetch-tursodb.sh"), "set -e\nversion=v1.2.3\n");
 });
@@ -41,7 +46,8 @@ function refusal(chosen: string): string {
   return "";
 }
 
-describe("findTursodb", () => {
+// Not on platforms no tursodb is pinned for.
+describe.skipIf(!fetchedPath)("findTursodb", () => {
   it("takes the pinned version, wherever it is", async () => {
     for (const path of [fetched, join(scratch, "elsewhere/tursodb")]) {
       const chosen = await binary(path, 'echo "Turso 1.2.3"');
@@ -60,10 +66,22 @@ describe("findTursodb", () => {
   });
 
   it("says to repoint a TURSODB_BIN from elsewhere, which fetching alone wouldn't fix", async () => {
-    const chosen = await binary(join(scratch, "other/.tools/tursodb"), 'echo "Turso 1.2.2"');
-    expect(refusal(chosen)).toBe(
-      `tursodb is 1.2.2, but this checkout needs 1.2.3. Run \`bash scripts/fetch-tursodb.sh\`. TURSODB_BIN is ${chosen}, which isn't this checkout's copy: also set it to the path that prints, or unset it for pnpm dev:stack.`,
-    );
+    for (const path of [join(scratch, "other/tursodb"), join(checkout, ".tools/old-tursodb")]) {
+      const chosen = await binary(path, 'echo "Turso 1.2.2"');
+      expect(refusal(chosen)).toBe(
+        `tursodb is 1.2.2, but this checkout needs 1.2.3. Run \`bash scripts/fetch-tursodb.sh\`. TURSODB_BIN is ${chosen}, which isn't this checkout's copy: also set it to the path that prints, or unset it for pnpm dev:stack.`,
+      );
+    }
+  });
+
+  it("keeps the shell's settings from the binary", async () => {
+    vi.stubEnv("TURSO_AUTH_TOKEN", "secret");
+    expect(
+      findTursodb({
+        chosen: await binary(fetched, 'echo "Turso 1.2.3$TURSO_AUTH_TOKEN"'),
+        checkout,
+      }),
+    ).toBe(fetched);
   });
 
   it("refuses a binary that isn't there or can't say its version", async () => {
