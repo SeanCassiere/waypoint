@@ -9,12 +9,13 @@ const conditions = ["@waypoint/source", "node", "development|production"];
  * The Vitest config of a workspace package: its `tests/**\/*.test.ts` files (or `include`). `timing` files
  * measure CPU or wall-clock time, which a saturated machine inflates, so they're a project of
  * their own (`vitest run --project timing`, turbo's `test:timing`) that runs alone, after every
- * other test; `vitest run --project unit` (turbo's `test`) runs the rest.
+ * other test; `vitest run --project unit` (turbo's `test`) runs the rest, with `globalSetup`.
  */
 export function packageTests({
   include = ["tests/**/*.test.ts"],
   timing = [],
-}: { include?: string[]; timing?: string[] } = {}): ViteUserConfig {
+  globalSetup = [],
+}: { include?: string[]; timing?: string[]; globalSetup?: string[] } = {}): ViteUserConfig {
   return defineConfig({
     resolve: { conditions },
     ssr: { resolve: { conditions } },
@@ -26,6 +27,7 @@ export function packageTests({
             name: "unit",
             include,
             exclude: [...configDefaults.exclude, ...timing],
+            globalSetup,
           },
         },
         ...(timing.length ? [{ extends: true, test: { name: "timing", include: timing } }] : []),

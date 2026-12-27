@@ -10,6 +10,7 @@ import { mintRevisionId, newId, parseId, publicIdFor } from "@waypoint/core";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { findTursodb } from "../../../scripts/tursodb.ts";
 import { BlobStore } from "../src/blob-store.ts";
 import { MemoryBucket } from "../src/bucket.ts";
 import {
@@ -227,8 +228,7 @@ describe("committer crash recovery with a fresh process state", () => {
   it.skipIf(!process.env.TURSODB_BIN).each(commitSteps)(
     "recovers from %s",
     async (point) => {
-      const bin = process.env.TURSODB_BIN;
-      if (!bin) throw new Error("TURSODB_BIN required");
+      const bin = findTursodb();
       const dir = await mkdtemp(join(tmpdir(), "waypoint-crash-"));
       const p = await port();
       const child = await server(bin, join(dir, "cloud.db"), p);
@@ -299,8 +299,7 @@ describe("committer crash recovery with a fresh process state", () => {
     ] as CommitterStep[])(
     "resumes %s",
     async (point) => {
-      const bin = process.env.TURSODB_BIN;
-      if (!bin) throw new Error("TURSODB_BIN required");
+      const bin = findTursodb();
       const dir = await mkdtemp(join(tmpdir(), "waypoint-purge-crash-"));
       const p = await port();
       const child = await server(bin, join(dir, "cloud.db"), p);
@@ -419,8 +418,7 @@ describe("two writers on one database", () => {
   it.skipIf(!process.env.TURSODB_BIN)(
     "commits a revision whose rendition key the other writer committed mid-commit (D90)",
     async () => {
-      const bin = process.env.TURSODB_BIN;
-      if (!bin) throw new Error("TURSODB_BIN required");
+      const bin = findTursodb();
       const dir = await mkdtemp(join(tmpdir(), "waypoint-two-writers-"));
       const p = await port();
       const child = await server(bin, join(dir, "cloud.db"), p);

@@ -43,11 +43,11 @@ An additive migration (guarded `ADD COLUMN`, `CREATE TABLE IF NOT EXISTS`, `CREA
 
 ## Upgrading `tursodb`
 
-Dependabot updates the `@tursodatabase/*` packages, but not the `tursodb` binary that the sync tests and `pnpm dev:stack` run. To move it:
+After an `@tursodatabase/*` update alone, do steps 3 and 5. Dependabot updates the `@tursodatabase/*` packages, but not the `tursodb` binary that the sync tests and `pnpm dev:stack` run. To move it:
 
-1. In `scripts/fetch-tursodb.sh`, change the version and all three SHA-256s, which GitHub shows for each release asset.
-2. Run the script again. It replaces the binary in `.tools/`.
-3. With `TURSODB_BIN` set, run the sync tests and the `pnpm dev:stack` test: `pnpm turbo run test --filter=@waypoint/writer --filter=@waypoint/integration-tests`. Both tasks declare the script as an input, so turbo doesn't reuse results from the old version.
+1. In `scripts/fetch-tursodb.sh`, change the version and all three SHA-256s, which GitHub shows for each release asset. That's the only copy of the version: everyone's older binary is refused from then on (`scripts/tursodb.ts`), until they run the script again.
+2. Run the script. It replaces the binary in `.tools/`.
+3. Run the sync tests and the `pnpm dev:stack` test, with `TURSODB_BIN` set to the path the script printed: `TURSODB_BIN=<path> pnpm turbo run test --filter=@waypoint/writer --filter=@waypoint/integration-tests`. Both tasks declare the script as an input, so turbo doesn't reuse results from the old version.
 4. Check whether `tursodb` now serves `/v3/cursor` itself. If it does, remove the translator (`scripts/dev/turso-cursor.ts`).
 5. Record above what was re-checked.
 

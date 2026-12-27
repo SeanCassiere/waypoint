@@ -7,7 +7,6 @@
 // (s3-server.ts). Every address is 127.0.0.1, and no setting of the shell reaches a child process.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
@@ -18,6 +17,7 @@ import { parseArgs } from "node:util";
 
 import { serve } from "@hono/node-server";
 
+import { findTursodb } from "../tursodb.ts";
 import { bucketDirectory, claimDevData, DEV_STACK, readState, writerDirectory } from "./data.ts";
 import { FileBucket } from "./file-bucket.ts";
 import { listenError, parsePort } from "./ports.ts";
@@ -65,32 +65,6 @@ function options() {
   if (new Set(Object.values(ports)).size < 3)
     throw new Error("The writer, the reader and the sync server need different ports");
   return { ports, root: resolve(values["data-dir"]), reset: values.reset, help: values.help };
-}
-
-/** The platforms scripts/fetch-tursodb.sh knows. */
-const TURSODB_TARGETS: Partial<Record<string, string>> = {
-  "linux-x64": "x86_64-unknown-linux-gnu",
-  "linux-arm64": "aarch64-unknown-linux-gnu",
-  "darwin-arm64": "aarch64-apple-darwin",
-};
-
-/** The tursodb binary: TURSODB_BIN, or where scripts/fetch-tursodb.sh puts it. */
-function findTursodb(): string {
-  const chosen = process.env.TURSODB_BIN;
-  if (chosen) {
-    if (existsSync(chosen)) return resolve(chosen);
-    throw new Error(`TURSODB_BIN is ${chosen}, which doesn't exist. Correct it or unset it.`);
-  }
-  const target = TURSODB_TARGETS[`${process.platform}-${process.arch}`];
-  if (!target)
-    throw new Error(
-      "pnpm dev:stack runs on Linux x64 and arm64 and on macOS arm64 only. Use pnpm dev.",
-    );
-  const binary = resolve(repo, `.tools/turso_cli-${target}/tursodb`);
-  if (existsSync(binary)) return binary;
-  throw new Error(
-    "pnpm dev:stack needs tursodb, the local Turso sync server. Download it once with:\n\n  bash scripts/fetch-tursodb.sh\n",
-  );
 }
 
 async function checkFree(what: string, flag: string, port: number): Promise<void> {
@@ -313,6 +287,7 @@ async function main(): Promise<number> {
     console.log(USAGE);
     return 0;
   }
+  // Before any data is touched.
   const tursodb = findTursodb();
   await checkFree("writer", "port", ports.writer);
   await checkFree("reader", "reader-port", ports.reader);

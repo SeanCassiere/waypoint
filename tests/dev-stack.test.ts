@@ -3,13 +3,14 @@
 // connects the Worker to its database and bucket.
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { pinnedVersion } from "../scripts/tursodb.ts";
 import { type DevProcess, FOREIGN_SETTINGS, freePort, startDev, stopDev } from "./dev-process.ts";
 import { checkShareFlow } from "./share-flow.ts";
 
@@ -111,13 +112,19 @@ describe("pnpm dev:stack", () => {
     120_000,
   );
 
-  it("says when tursodb is missing or a port is taken, before it touches any data", async () => {
-    const missing = startDev("stack.ts", [`--data-dir=${join(scratch, "stack")}`], {
-      TURSODB_BIN: join(scratch, "tursodb"),
+  it("says when tursodb is the wrong version or a port is taken, before it touches any data", async () => {
+    // It only ever gets as far as asking this one for its version.
+    const tursodb = join(scratch, "tursodb");
+    const answer = (version: string) =>
+      writeFile(tursodb, `#!/bin/sh\necho "Turso ${version}"\n`, { mode: 0o755 });
+    await answer("0.0.1");
+    const outdated = startDev("stack.ts", [`--data-dir=${join(scratch, "stack")}`], {
+      TURSODB_BIN: tursodb,
     });
-    running.push(missing);
-    expect(await missing.exited).toBe(1);
-    expect(missing.output()).toContain("which doesn't exist");
+    running.push(outdated);
+    expect(await outdated.exited).toBe(1);
+    expect(outdated.output()).toContain("tursodb is 0.0.1, but this checkout needs");
+    await answer(pinnedVersion());
 
     const taken = createServer();
     const port = await freePort();
@@ -126,8 +133,7 @@ describe("pnpm dev:stack", () => {
       const { exited, output } = startDev(
         "stack.ts",
         [`--data-dir=${join(scratch, "stack")}`, `--port=${port}`],
-        // Any file will do: it stops before it runs it.
-        { TURSODB_BIN: process.execPath },
+        { TURSODB_BIN: tursodb },
       );
       expect(await exited).toBe(1);
       expect(output()).toContain(`Port ${port} is taken, so the writer can't start`);

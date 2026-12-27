@@ -22,6 +22,7 @@
         "$TURBO_ROOT$/scripts/check-hosted-runners.ts",
         "$TURBO_ROOT$/scripts/dev/**",
         "$TURBO_ROOT$/scripts/fetch-tursodb.sh",
+        "$TURBO_ROOT$/scripts/tursodb.ts",
         "$TURBO_ROOT$/.github/workflows/**",
         "$TURBO_ROOT$/apps/*/package.json",
         "$TURBO_ROOT$/packages/*/package.json",

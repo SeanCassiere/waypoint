@@ -9,6 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { describe, expect, it } from "vitest";
 
+import { findTursodb } from "../../../scripts/tursodb.ts";
 import { BlobStore } from "../src/blob-store.ts";
 import { MemoryBucket } from "../src/bucket.ts";
 import { WriterCommitter } from "../src/committer.ts";
@@ -80,8 +81,7 @@ describe("bucket disaster recovery", () => {
   it.skipIf(!process.env.TURSODB_BIN)(
     "restores HTTP writes into a fresh sync server",
     async () => {
-      const bin = process.env.TURSODB_BIN;
-      if (!bin) throw new Error("TURSODB_BIN required");
+      const bin = findTursodb();
       const dir = await mkdtemp(join(tmpdir(), "waypoint-dr-sync-"));
       const firstPort = await port();
       const firstServer = await server(bin, join(dir, "first-cloud.db"), firstPort);

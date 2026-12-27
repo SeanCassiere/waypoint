@@ -64,12 +64,15 @@ pnpm build      # every package (tsdown, esbuild, Wrangler's dry run for the rea
 ```
 
 - **Sync tests** need a local Turso sync server (Linux x64 or arm64, or macOS arm64). They're skipped
-  unless `TURSODB_BIN` is set, for example on Linux x64:
+  unless `TURSODB_BIN` is set, and `pnpm test` ends by saying so. For example, on Linux x64:
 
   ```bash
   bash scripts/fetch-tursodb.sh   # prints the export line for your machine
   export TURSODB_BIN=$PWD/.tools/turso_cli-x86_64-unknown-linux-gnu/tursodb
   ```
+
+  These tests and `pnpm dev:stack` stop if `tursodb` isn't the version this checkout pins, which can
+  change when you pull or switch branches. The message says what to run.
 
 - **Browser tests** run the writer viewer and the public reader shell in a real Chromium, after
   `pnpm build`:

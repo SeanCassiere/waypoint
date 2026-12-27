@@ -12,6 +12,7 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test && pnpm test:timing",
+    "posttest": "node scripts/tursodb.ts",
     "test:timing": "turbo run test:timing --concurrency=1",
     "test:browser": "turbo run test:browser",
     "test:browser:reader": "turbo run test:browser:reader",
