@@ -69,7 +69,7 @@ describe.skipIf(!fetchedPath)("findTursodb", () => {
     for (const path of [join(scratch, "other/tursodb"), join(checkout, ".tools/old-tursodb")]) {
       const chosen = await binary(path, 'echo "Turso 1.2.2"');
       expect(refusal(chosen)).toBe(
-        `tursodb is 1.2.2, but this checkout needs 1.2.3. Run \`bash scripts/fetch-tursodb.sh\`. TURSODB_BIN is ${chosen}, which isn't this checkout's copy: also set it to the path that prints, or unset it for pnpm dev:stack.`,
+        `tursodb is 1.2.2, but this checkout needs 1.2.3. Run \`bash scripts/fetch-tursodb.sh\`. TURSODB_BIN is ${chosen}, which isn't this checkout's copy: also set it to the path that prints. (Unset, pnpm dev:stack uses this checkout's copy, but the tests are skipped.)`,
       );
     }
   });

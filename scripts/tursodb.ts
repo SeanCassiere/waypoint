@@ -40,6 +40,7 @@ function problem(binary: string, needed: string): string | undefined {
       env: { PATH: process.env.PATH },
       stdio: ["ignore", "pipe", "ignore"],
       timeout: 10_000,
+      killSignal: "SIGKILL",
     });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
@@ -73,13 +74,13 @@ export function findTursodb({
   const elsewhere =
     own && (binary === own || real(binary) === real(own))
       ? ""
-      : ` TURSODB_BIN is ${chosen}, which isn't this checkout's copy: also set it to the path that prints, or unset it for pnpm dev:stack.`;
+      : ` TURSODB_BIN is ${chosen}, which isn't this checkout's copy: also set it to the path that prints. (Unset, pnpm dev:stack uses this checkout's copy, but the tests are skipped.)`;
   throw new Error(`${wrong} Run \`${FETCH}\`.${elsewhere}`);
 }
 
 /**
  * Says that tests were skipped, when they were. Vitest calls it after the tests of a package that
- * has some (`globalSetup`), and `pnpm test` once more at its very end, below the timing tests.
+ * has some (`globalSetup`), and `pnpm test` once more at its very end (test.ts).
  */
 export function teardown(): void {
   if (process.env.TURSODB_BIN) return;
@@ -90,15 +91,4 @@ export function teardown(): void {
         : "no tursodb is pinned for this platform. CI runs them."
     }`,
   );
-}
-
-// After `pnpm test`. The check is for results turbo replayed from its cache, which ran no test.
-if (import.meta.main) {
-  try {
-    if (process.env.TURSODB_BIN) findTursodb();
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : error);
-    process.exitCode = 1;
-  }
-  teardown();
 }

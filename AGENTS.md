@@ -84,13 +84,13 @@ Agent-facing usage guidance lives in the skill [skills/waypoint/SKILL.md](skills
 **What are you changing, and what do you run?** None of this needs a cloud account or Docker.
 
 - **The writer, the reader, the viewer or a shared package (everyday work):** `pnpm dev` runs a writer and the public reader, and restarts them when source changes. Test with `pnpm test`.
-- **Sync, storage or the Worker** (the writer's `db.ts`, `sync-loop.ts`, `committer.ts`, `bucket.ts`, `restore.ts` or `migrations.ts`, or the reader's `index.ts`, `bucket-url.ts` or `wrangler.jsonc`): run `bash scripts/fetch-tursodb.sh` once, then `pnpm dev:stack`, which runs the built writer with real Turso Sync and the real Worker. Test with `TURSODB_BIN="$PWD/.tools/turso_cli-x86_64-unknown-linux-gnu/tursodb" pnpm test` (that's Linux x64; the script prints your path).
+- **Sync, storage or the Worker** (such as the writer's `db.ts`, `sync-loop.ts`, `committer.ts`, `bucket.ts`, `restore.ts` or `migrations.ts`, or the reader's `index.ts`, `bucket-url.ts` or `wrangler.jsonc`): run `bash scripts/fetch-tursodb.sh` once, then `pnpm dev:stack`, which runs the built writer with real Turso Sync and the real Worker. Test with `TURSODB_BIN="$PWD/.tools/turso_cli-x86_64-unknown-linux-gnu/tursodb" pnpm test` (that's Linux x64; the script prints your path).
 - **`tursodb` or an `@tursodatabase/*` package:** follow [the upgrade steps](docs/turso-sync-notes.md#upgrading-tursodb).
 
 Whichever it is:
 
 - **In your own runs of `pnpm dev` and `pnpm dev:stack`, pass a scratch `--data-dir` and free ports** (`--port`, `--reader-port` and, for `dev:stack`, `--turso-port`), so you don't disturb one the user has open.
-- **Without `TURSODB_BIN` a green `pnpm test` or `pnpm check` hasn't run the sync tests or the `pnpm dev:stack` test.** It ends with a line saying they were skipped. Set the variable in the same command, since an `export` may not outlive your shell call.
+- **Without `TURSODB_BIN` a green `pnpm test` or `pnpm check` hasn't run the sync tests or the `pnpm dev:stack` test.** Both end with a line saying so, whether they pass or fail. Set the variable in the same command, since an `export` may not outlive your shell call.
 - **If `tursodb` is the wrong version**, those tests fail and `pnpm dev:stack` stops, saying what to run: `scripts/tursodb.ts` compares the binary with the version `scripts/fetch-tursodb.sh` pins, which can move when you pull or switch branches.
 - Before a PR: `pnpm check` and `pnpm build`.
 
