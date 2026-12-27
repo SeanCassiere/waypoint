@@ -5,18 +5,19 @@ import { spawnSync } from "node:child_process";
 
 import { findTursodb, teardown } from "./tursodb.ts";
 
-const run = (...args: string[]): boolean =>
-  spawnSync("pnpm", args, { stdio: "inherit", shell: process.platform === "win32" }).status === 0;
+/** Returns the exit code. */
+const run = (...args: string[]): number =>
+  spawnSync("pnpm", args, { stdio: "inherit", shell: process.platform === "win32" }).status ?? 1;
 
-let passed = run("turbo", "run", "test") && run("test:timing", ...process.argv.slice(2));
+let code = run("turbo", "run", "test") || run("test:timing", ...process.argv.slice(2));
 if (process.env.TURSODB_BIN) {
   // Also for results turbo replayed from its cache, which ran no test that would have noticed.
   try {
     findTursodb();
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
-    passed = false;
+    code ||= 1;
   }
 }
 teardown();
-process.exit(passed ? 0 : 1);
+process.exit(code);

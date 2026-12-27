@@ -90,7 +90,7 @@ Agent-facing usage guidance lives in the skill [skills/waypoint/SKILL.md](skills
 Whichever it is:
 
 - **In your own runs of `pnpm dev` and `pnpm dev:stack`, pass a scratch `--data-dir` and free ports** (`--port`, `--reader-port` and, for `dev:stack`, `--turso-port`), so you don't disturb one the user has open.
-- **Without `TURSODB_BIN` a green `pnpm test` or `pnpm check` hasn't run the sync tests or the `pnpm dev:stack` test.** Both end with a line saying so, whether they pass or fail. Set the variable in the same command, since an `export` may not outlive your shell call.
+- **Without `TURSODB_BIN` a green `pnpm test` or `pnpm check` hasn't run the sync tests or the `pnpm dev:stack` test.** The tests end with a line saying so, whether they pass or fail. Set the variable in the same command, since an `export` may not outlive your shell call.
 - **If `tursodb` is the wrong version**, those tests fail and `pnpm dev:stack` stops, saying what to run: `scripts/tursodb.ts` compares the binary with the version `scripts/fetch-tursodb.sh` pins, which can move when you pull or switch branches.
 - Before a PR: `pnpm check` and `pnpm build`.
 
