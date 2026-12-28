@@ -64,6 +64,13 @@ const rnd = words(7);
 const oneLine = Array.from({ length: 150_000 }, () => rnd(5));
 const json = (items: string[]) => JSON.stringify(items);
 const jsonBase = Array.from({ length: 20_000 }, () => rnd(5));
+const orderedLines = Array.from({ length: 16_000 }, (_, index) => `a${index} ${"z".repeat(20)}`);
+const inOrder = orderedLines.join("\n");
+const shuffled = orderedLines
+  .map((line) => ({ line, key: rnd(8) }))
+  .toSorted((a, b) => (a.key < b.key ? -1 : 1))
+  .map(({ line }) => line)
+  .join("\n");
 const cases: {
   name: string;
   base: string | null;
@@ -123,6 +130,15 @@ const cases: {
     truncated: "complex",
   },
   {
+    // jsdiff sets aside lines found on one side only, so only shared lines make it search.
+    name: "16,000 shuffled lines per side",
+    base: inOrder,
+    head: shuffled,
+    mime: "text/plain",
+    mode: "lines",
+    truncated: "complex",
+  },
+  {
     name: "4,999 similar paragraphs per side, all changed",
     base: Array.from(
       { length: 4999 },
@@ -134,7 +150,7 @@ const cases: {
     ).join("\n\n"),
     mime: "text/markdown",
     mode: "blocks",
-    truncated: "complex",
+    truncated: false,
   },
   {
     name: "4,000-block Markdown file added",
@@ -172,8 +188,8 @@ const cases: {
 
 const sized = (size: number): FileDiff =>
   diffFile(fileOf("text/plain"), "a", "b".repeat(size), "lines");
-const distinct = (prefix: string, suffix = "") =>
-  Array.from({ length: 16_000 }, (_, index) => `${prefix}${index}${suffix}`).join("\n");
+const distinct = (prefix: string) =>
+  Array.from({ length: 16_000 }, (_, index) => `${prefix}${index}`).join("\n");
 const bracketBomb = (tail: string) =>
   Array.from(
     { length: 40 },
@@ -368,8 +384,7 @@ describe("the writer stays responsive during large compares", () => {
   }
 
   it("answers /healthz while a pathological line diff runs", async () => {
-    const suffix = ` ${"z".repeat(20)}`;
-    const revision = await revisions({ "big.txt": [distinct("a", suffix), distinct("b", suffix)] });
+    const revision = await revisions({ "big.txt": [inOrder, shuffled] });
     const start = performance.now();
     const { value, worst } = await probeDuring(
       Promise.resolve(
