@@ -45,7 +45,8 @@ export const RENDERER_NAME = "markdown";
 // state colours, and syntax colours that reach 4.5:1 on the wells and the mark (SYNTAX_COLOURS).
 // v5: parse5 8.1 (under rehype-raw's hast-util-raw 9.2): the newlines between a table's rows and
 // cells stay inside the table instead of being moved in front of it. It looks the same.
-export const RENDERER_VERSION = 5;
+// v6: Shiki 4.8: its newer CSS, diff, Go and Rust grammars colour some code differently.
+export const RENDERER_VERSION = 6;
 
 const languages = [
   "typescript",

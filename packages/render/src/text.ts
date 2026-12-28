@@ -20,7 +20,8 @@ export const TEXT_RENDERER_NAME = "text";
 // same change. Renditions are keyed by (source hash, renderer, version); see RENDERER_VERSION.
 // v1: header, numbered lines with #L<n> anchors, Shiki highlighting, JSON formatting, markers.
 // v2: Logbook's reading palette and the contrast-checked syntax colours (markdown v4, D88).
-export const TEXT_RENDERER_VERSION = 2;
+// v3: Shiki 4.8 grammars (markdown v6).
+export const TEXT_RENDERER_VERSION = 3;
 
 export const TEXT_LIMITS: {
   readonly maxBytes: 2097152;

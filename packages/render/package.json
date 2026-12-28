@@ -21,10 +21,10 @@
     "test": "vitest run --project unit"
   },
   "dependencies": {
-    "@shikijs/core": "4.6.1",
-    "@shikijs/engine-oniguruma": "4.6.1",
-    "@shikijs/langs": "4.6.1",
-    "@shikijs/themes": "4.6.1",
+    "@shikijs/core": "4.8.2",
+    "@shikijs/engine-oniguruma": "4.8.2",
+    "@shikijs/langs": "4.8.2",
+    "@shikijs/themes": "4.8.2",
     "@waypoint/core": "workspace:0.1.0",
     "@waypoint/ui": "workspace:0.1.0",
     "rehype-raw": "7.0.0",

@@ -16,12 +16,12 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1194.0",
-    "@hono/node-server": "^2.1.13",
-    "@shikijs/core": "4.6.1",
-    "@shikijs/engine-oniguruma": "4.6.1",
-    "@shikijs/langs": "4.6.1",
-    "@shikijs/themes": "4.6.1",
+    "@aws-sdk/client-s3": "^3.1197.0",
+    "@hono/node-server": "^2.2.0",
+    "@shikijs/core": "4.8.2",
+    "@shikijs/engine-oniguruma": "4.8.2",
+    "@shikijs/langs": "4.8.2",
+    "@shikijs/themes": "4.8.2",
     "@smithy/node-http-handler": "^4.14.2",
     "@tursodatabase/database": "0.8.4",
     "@tursodatabase/sync": "0.8.4",
