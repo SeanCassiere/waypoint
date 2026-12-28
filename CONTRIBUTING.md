@@ -11,10 +11,31 @@ By contributing, you agree that your contributions are licensed under the projec
 ## Getting set up
 
 You need Node 26 and pnpm 11 (the exact versions: `.node-version` and `packageManager` in
-`package.json`). No secrets or cloud accounts are needed for development.
+`package.json`). No secrets, cloud accounts or Docker are needed for development.
 
 ```bash
 pnpm install
+pnpm dev        # a writer on http://127.0.0.1:7430 and the public reader on http://127.0.0.1:7431
+```
+
+`pnpm dev` prints both addresses and a sample share URL that opens in the reader. Share a collection
+from the writer and its link works too; revoke it and the reader answers 404 within about 6 s.
+
+- It restarts by itself when the writer's, the reader's or a shared package's source changes. The
+  viewer's browser scripts and stylesheet (`apps/writer/src/client`, `viewer.build.ts`) are built
+  when it starts, so after changing those, run `pnpm dev` again.
+- Its data is in `.dev/local` in the checkout and survives restarts, share URLs included.
+  `pnpm dev --reset` deletes it and starts afresh.
+- `--port` and `--reader-port` choose other ports. Share URLs contain the reader's port, so existing
+  ones move with it.
+- It ignores `WAYPOINT_*`, `TURSO_*` and `R2_*` variables in your shell and never contacts a cloud.
+- The writer needs Turso's native package, which exists for Linux x64 and arm64 (glibc), macOS arm64
+  and Windows x64. So it can't run on an Intel Mac. It's used and tested on Linux x64; macOS arm64
+  and Windows are untested.
+
+Before you open a PR:
+
+```bash
 pnpm check      # format check, type-aware lint, typecheck, third-party notices, every test
 pnpm build      # every package (tsdown, esbuild, Wrangler's dry run for the reader)
 ```
@@ -35,9 +56,10 @@ pnpm build      # every package (tsdown, esbuild, Wrangler's dry run for the rea
   pnpm test:browser:reader
   ```
 
-- **A local writer with seeded content** (collections, history, share links, Trash), for UI work:
-  `pnpm build && pnpm demo` (port 7421; `pnpm demo <port>` for another).
-- **A local writer without any cloud:** after `pnpm build`,
+- **A writer showing every state at once** (histories, uploading and failed revisions, share links,
+  Trash), for UI work: `pnpm build && pnpm demo` (port 7421; `pnpm demo <port>` for another). Its
+  uploads stay pending on purpose.
+- **The built writer in local-only mode**, as an operator would run it: after `pnpm build`,
   `WAYPOINT_ENV=dev WAYPOINT_SYNC=off WAYPOINT_DATA_DIR=$(mktemp -d) WAYPOINT_PORT=7411 node apps/writer/dist/main.js serve`.
 
 [AGENTS.md](AGENTS.md) is the detailed guide to the codebase (it's written for coding agents, and

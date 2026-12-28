@@ -127,13 +127,14 @@ from the writer on every start, so upgrading the writer upgrades every agent's n
 | `docker/` | Standalone Compose files for loopback and Tailscale |
 | `apps/reader-deploy` | Docker service that publishes the public reader |
 | `skills/waypoint` | The agent skill: when and how agents should use Waypoint (also served at `/mcp/skill/SKILL.md`) |
-| `scripts/` | Dev helpers (`fetch-tursodb.sh`, `demo-writer.ts`, `demo-reader.ts` (the public reader over a demo writer's data), `snapshot-pages.ts` (byte-for-byte HTML snapshot of the writer's pages over a seeded demo data directory, to prove a refactor changes no markup), `live-smoke.ts`); CI checks (`check-core-imports.mjs`, `check-owner-strings.sh`, `check-hosted-runners.ts`, `compose-test.sh`, `writer-image-test.sh`, `reader-image-test.sh`); third-party notices (`third-party-notices.ts`: `pnpm notices`, `pnpm notices:check`; `inlined-packages.json`, the packages each bundle inlines, checked by the MCP build and `tests/inlined-packages.test.ts`; `license-texts/`); release tooling (`release-pr-approve.sh`, `release-publish-check.sh`, `release-dry-run.sh`) |
+| `scripts/` | Dev helpers (`dev/`, which is `pnpm dev`: a local writer and public reader; `fetch-tursodb.sh`, `demo-writer.ts`, `demo-reader.ts` (the public reader over a demo writer's data), `snapshot-pages.ts` (byte-for-byte HTML snapshot of the writer's pages over a seeded demo data directory, to prove a refactor changes no markup), `live-smoke.ts`); CI checks (`check-core-imports.mjs`, `check-owner-strings.sh`, `check-hosted-runners.ts`, `compose-test.sh`, `writer-image-test.sh`, `reader-image-test.sh`); third-party notices (`third-party-notices.ts`: `pnpm notices`, `pnpm notices:check`; `inlined-packages.json`, the packages each bundle inlines, checked by the MCP build and `tests/inlined-packages.test.ts`; `license-texts/`); release tooling (`release-pr-approve.sh`, `release-publish-check.sh`, `release-dry-run.sh`) |
 | `tests/` | `@waypoint/integration-tests`: cross-package tests, checks of built artifacts, and the real-Chromium browser checks. Each package's own tests are in its `tests/`. Browser checks are scenario files under `tests/browser/`. |
 
 ## Contributing
 
-Development needs Node 26 and pnpm 11, and no secrets: `pnpm install`, `pnpm check` (format,
-lint, typecheck, tests) and `pnpm build`. [CONTRIBUTING.md](CONTRIBUTING.md) covers the setup,
+Development needs Node 26 and pnpm 11, and no secrets, cloud accounts or Docker: `pnpm install`,
+then `pnpm dev` for a local writer and public reader, and `pnpm check` (format, lint, typecheck,
+tests) and `pnpm build`. [CONTRIBUTING.md](CONTRIBUTING.md) covers the setup,
 the rules and how PRs and releases work; [AGENTS.md](AGENTS.md) is the detailed guide to the
 codebase. Please report security issues privately: [SECURITY.md](SECURITY.md).
 
