@@ -10,7 +10,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { pinnedVersion } from "../scripts/tursodb.ts";
+import { hasTursodb, pinnedVersion } from "../scripts/tursodb.ts";
 import { type DevProcess, FOREIGN_SETTINGS, freePort, startDev, stopDev } from "./dev-process.ts";
 import { checkShareFlow } from "./share-flow.ts";
 
@@ -40,7 +40,7 @@ const processes = () =>
     });
 
 describe("pnpm dev:stack", () => {
-  it.skipIf(!process.env.TURSODB_BIN)(
+  it.skipIf(!hasTursodb())(
     "shares and revokes through the real Worker, keeps its data, and leaves nothing running",
     async () => {
       const ports = [await freePort(), await freePort(), await freePort()];

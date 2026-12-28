@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { findTursodb } from "../../../scripts/tursodb.ts";
+import { findTursodb, hasTursodb } from "../../../scripts/tursodb.ts";
 import type { Config } from "../src/config.ts";
 import { checkSyncMode, openDatabases } from "../src/db.ts";
 
@@ -188,7 +188,7 @@ describe("data directory sync mode", () => {
     expect((await stat(join(dir, "waypoint.db"))).size).toBe(0);
     await expect(stat(join(dir, "waypoint.db-bootstrap"))).resolves.toBeDefined();
     await expect(checkSyncMode({ dataDir: dir, sync: true })).resolves.toBeUndefined();
-    if (!process.env.TURSODB_BIN) return;
+    if (!hasTursodb()) return;
     // With a sync server up, the next start bootstraps into the same directory.
     const bin = findTursodb();
     const child = await syncServer(bin, join(dir, "cloud.db"), port);

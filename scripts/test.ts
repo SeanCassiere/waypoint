@@ -3,14 +3,14 @@
 // lost above hundreds of lines.
 import { spawnSync } from "node:child_process";
 
-import { findTursodb, teardown } from "./tursodb.ts";
+import { findTursodb, hasTursodb, teardown } from "./tursodb.ts";
 
 /** Returns the exit code. */
 const run = (...args: string[]): number =>
   spawnSync("pnpm", args, { stdio: "inherit", shell: process.platform === "win32" }).status ?? 1;
 
 let code = run("turbo", "run", "test") || run("test:timing", ...process.argv.slice(2));
-if (process.env.TURSODB_BIN) {
+if (hasTursodb()) {
   // Also for results turbo replayed from its cache, which ran no test that would have noticed.
   try {
     findTursodb();

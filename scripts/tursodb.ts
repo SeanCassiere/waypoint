@@ -1,5 +1,5 @@
-// The local Turso sync server that `pnpm dev:stack` and the sync tests run: finds the binary, and
-// refuses one that isn't the version scripts/fetch-tursodb.sh pins. Nothing else would notice a
+// The local Turso sync server that `pnpm dev:stack` and the tests run: finds the binary, and refuses
+// one that isn't the version scripts/fetch-tursodb.sh pins. Nothing else would notice a
 // binary left over from before the pin moved, and its passing tests would be cached as the new
 // version's. This compares versions only; the script is what checks the download's SHA-256.
 import { execFileSync } from "node:child_process";
@@ -55,6 +55,15 @@ function problem(binary: string, needed: string): string | undefined {
 const real = (path: string): string => (existsSync(path) ? realpathSync(path) : path);
 
 /**
+ * Whether the tests that need tursodb run: TURSODB_BIN is set, or this checkout has a copy. Whatever
+ * that is, findTursodb() then has to accept it. Turbo has to know the answer too, or it would replay
+ * a run that skipped them: both are in the cache key of the `test` tasks that call this (turbo.json).
+ */
+export function hasTursodb(checkout: string = CHECKOUT): boolean {
+  return Boolean(process.env.TURSODB_BIN || (fetched && existsSync(join(checkout, fetched))));
+}
+
+/**
  * The tursodb to run: TURSODB_BIN, or where scripts/fetch-tursodb.sh puts it. Throws, saying what
  * to do, unless it's there and has the pinned version.
  */
@@ -74,7 +83,7 @@ export function findTursodb({
   const elsewhere =
     own && (binary === own || real(binary) === real(own))
       ? ""
-      : ` TURSODB_BIN is ${chosen}, which isn't this checkout's copy: also set it to the path that prints. (Unset, pnpm dev:stack uses this checkout's copy, but the tests are skipped.)`;
+      : ` TURSODB_BIN is ${chosen}, which isn't this checkout's copy: also unset it.`;
   throw new Error(`${wrong} Run \`${FETCH}\`.${elsewhere}`);
 }
 
@@ -82,12 +91,12 @@ export function findTursodb({
  * Says that tests were skipped, when they were. Vitest calls it after the tests of a package that
  * has some (`globalSetup`), and `pnpm test` once more at its very end (test.ts).
  */
-export function teardown(): void {
-  if (process.env.TURSODB_BIN) return;
+export function teardown(checkout?: string): void {
+  if (hasTursodb(checkout)) return;
   console.log(
     `Skipped the sync and pnpm dev:stack tests: ${
       fetched
-        ? `TURSODB_BIN isn't set. To run them, from the repository root: \`${FETCH}\`, then \`TURSODB_BIN="$PWD/${fetched}" pnpm test\`.`
+        ? `they need tursodb. To run them, from the repository root: \`${FETCH}\`, then \`pnpm test\`.`
         : "no tursodb is pinned for this platform. CI runs them."
     }`,
   );
