@@ -1,6 +1,6 @@
 // OW-12a: an honest Changes page. The stepper (Previous · Change N of M · Next) moves through the
-// changes and docks above the phone tab bar; folds say Hide when open; source hunks load numbered
-// lines; a removed image is framed in --del with its dimensions after load; changed is violet.
+// changes and docks above the phone tab bar; folds say Hide when open; source hunks load numbered,
+// syntax-coloured lines; a removed image is framed in --del with its dimensions after load; changed is violet.
 import { deflateSync } from "node:zlib";
 
 import type { Page } from "playwright";
@@ -183,6 +183,44 @@ const scenario: ViewerScenario = {
     await hunk.locator("summary").click();
     await hunk.locator(".ln").first().waitFor();
     assert.ok((await hunk.locator(".ln .n").first().textContent())?.match(/^\d+$/));
+
+    // Its lines are syntax coloured, light and dark, and in the user's own palette when forced.
+    for (const [options, expected] of [
+      [{ colorScheme: "light" }, "light"],
+      [{ colorScheme: "dark" }, "dark"],
+      [{ forcedColors: "active" }, "forced"],
+    ] as const) {
+      const source = (await ctx.newPage({ width: 1280, height: 800, ...options })).page;
+      await source.goto(`${changes}?view=source`);
+      const lines = source.locator("details.lnfold").first();
+      await lines.locator("summary").click();
+      const token = lines.locator(".syn span").first();
+      await token.waitFor();
+      assert.equal(await token.textContent(), "# Runbook");
+      const colours = z.record(z.string(), z.string()).parse(
+        await source.evaluate(`(() => {
+          const node = document.querySelector("details.lnfold .syn span");
+          const probe = document.createElement("i");
+          const row = node.closest(".ln");
+          row.append(probe);
+          const own = getComputedStyle(node);
+          const of = (value) => {
+            probe.style.color = value;
+            return getComputedStyle(probe).color;
+          };
+          const out = {
+            token: own.color,
+            light: of(own.getPropertyValue("--shiki-light")),
+            dark: of(own.getPropertyValue("--shiki-dark")),
+            forced: getComputedStyle(row).color,
+          };
+          probe.remove();
+          return out;
+        })()`),
+      );
+      assert.equal(colours.token, colours[expected], `${expected}: ${JSON.stringify(colours)}`);
+      if (expected !== "forced") assert.notEqual(colours.light, colours.dark);
+    }
 
     // Dark: the changed bar follows the dark --changed.
     const dark = (await ctx.newPage({ width: 1280, height: 800, colorScheme: "dark" })).page;

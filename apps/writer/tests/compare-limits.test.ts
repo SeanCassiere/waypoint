@@ -4,9 +4,10 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Worker } from "node:worker_threads";
 
 import { renderFragments } from "@waypoint/render";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BlobStore } from "../src/blob-store.ts";
 import {
@@ -15,9 +16,11 @@ import {
   diffBytes,
   diffFile,
   DiffWorkers,
+  HIGHLIGHT_TIME_BUDGET_MS,
   MAX_PAIRINGS,
   MAX_WORD_DIFF,
   splitBlocks,
+  splitLines,
   type CompareFile,
   type FileDiff,
 } from "../src/compare.ts";
@@ -285,6 +288,103 @@ describe("diff workers", () => {
   });
 });
 
+/** Bash that one 4,800-character line of takes Shiki seconds: 40 of them. */
+const slowBash = `${'$("`'.repeat(1200)}\n`.repeat(40);
+const bashJob = (source: string, budgetMs: number) => {
+  const lines = splitLines(source);
+  return {
+    base: [],
+    head: lines,
+    rows: lines.map((text, at) => ({ op: "insert" as const, head: at + 1, text })),
+    language: "bash" as const,
+    deadline: Date.now() + budgetMs,
+  };
+};
+/** Counts the highlight jobs sent to workers from here on. */
+function countHighlights(): () => number {
+  const post = vi.spyOn(Worker.prototype, "postMessage");
+  return () =>
+    post.mock.calls.filter(
+      ([job]: unknown[]) =>
+        typeof job === "object" && job !== null && "kind" in job && job.kind === "highlight",
+    ).length;
+}
+describe("syntax colours' time limits", () => {
+  it("stops waiting at the deadline, and ends the job itself, keeping the worker", async () => {
+    const workers = new DiffWorkers({ max: 1 });
+    expect(await workers.highlight(bashJob("echo hi", 10_000))).toHaveLength(1);
+    const error = vi.spyOn(console, "error").mockReturnValue();
+    const start = performance.now();
+    // The second one is queued behind the first, and doesn't wait longer for that.
+    const late = await Promise.all([
+      workers.highlight(bashJob(slowBash, 500)),
+      workers.highlight(bashJob("echo hi", 500)),
+    ]);
+    expect(performance.now() - start).toBeLessThan(900);
+    expect(late).toEqual([undefined, undefined]);
+    expect(await workers.highlight(bashJob("echo hi", 10_000))).toHaveLength(1);
+    expect(performance.now() - start).toBeLessThan(2000);
+    // The wall-clock limit (which logs) wasn't needed.
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+    await workers.close();
+  });
+  it("refuses or drops what can't run in time, without sending it to a worker", async () => {
+    const workers = new DiffWorkers();
+    await workers.highlight(bashJob("echo hi", 10_000));
+    const posts = countHighlights();
+    const late = await Promise.all(
+      Array.from({ length: 50 }, () => workers.highlight(bashJob(slowBash, 50))),
+    );
+    expect(late.every((result) => result === undefined)).toBe(true);
+    // The worker is free again once the one that ran has ended, and nothing waits before this.
+    expect(await workers.highlight(bashJob("echo hi", 10_000))).toHaveLength(1);
+    expect(posts()).toBe(2);
+    expect(workers["highlights"]).toHaveLength(0);
+    vi.restoreAllMocks();
+    await workers.close();
+  });
+  it("never holds up diffs or fragments", async () => {
+    // Even with one worker for them.
+    const workers = new DiffWorkers({ max: 1 });
+    let settled = 0;
+    const slow = Array.from({ length: 5 }, async () => {
+      await workers.highlight(bashJob(slowBash, 3000));
+      settled++;
+    });
+    expect(await workers.fragments(["**a**"])).toEqual(["<p><strong>a</strong></p>"]);
+    const base = Array.from({ length: 6000 }, (_, index) => `line ${index}`).join("\n");
+    const file = fileOf("text/plain");
+    const diff = await workers.diff({ file, base, head: `${base}\nend`, mode: "lines" });
+    expect(diff.truncated).toBe(false);
+    expect(settled).toBe(0);
+    await Promise.all(slow);
+    await workers.close();
+  });
+  it("colours a 1,000-line rewrite within the page's budget", async () => {
+    const workers = new DiffWorkers({ max: 1 });
+    await workers.highlight(bashJob("echo hi", 10_000));
+    const line = 'if (a[0] === "text") { return call(a, 12); } // why';
+    const lines = Array.from({ length: 1000 }, () => line);
+    const start = performance.now();
+    const out = await workers.highlight({
+      base: lines,
+      head: lines,
+      rows: lines.flatMap((text, at) => [
+        { op: "delete" as const, base: at + 1, text },
+        { op: "insert" as const, head: at + 1, text },
+      ]),
+      language: "typescript",
+      deadline: Date.now() + 10_000,
+    });
+    const ms = performance.now() - start;
+    console.log(`Two 1,000-line sides coloured in ${ms.toFixed(0)} ms`);
+    expect(out?.every((html) => html !== null)).toBe(true);
+    expect(ms).toBeLessThan(HIGHLIGHT_TIME_BUDGET_MS);
+    await workers.close();
+  });
+});
+
 describe("the writer stays responsive during large compares", () => {
   let dir: string;
   let waypoint: Db;
@@ -412,6 +512,60 @@ describe("the writer stays responsive during large compares", () => {
     expect(html).toContain("Source, not rendered");
     expect(html).not.toContain("<!--wpfrag:");
     expect(worst).toBeLessThan(250);
+  });
+
+  it("shows a diff without colours, in time and without blocking, when they're slow", async () => {
+    const revision = await revisions({
+      "slow.sh": ["echo one\n", `echo two\n${slowBash}`],
+      "slow2.sh": ["echo one\n", `echo 2\n${slowBash}`],
+    });
+    const page = `${new URL(revision.url ?? "").pathname}changes?view=source`;
+    const start = performance.now();
+    const { value, worst } = await probeDuring(Promise.resolve(app.request(page)));
+    const ms = performance.now() - start;
+    console.log(
+      `Slow highlighting: page in ${ms.toFixed(0)} ms, slowest probe ${worst.toFixed(0)} ms`,
+    );
+    // Both files share one budget.
+    expect(ms).toBeLessThan(HIGHLIGHT_TIME_BUDGET_MS + 1500);
+    expect(worst).toBeLessThan(250);
+    const html = await value.text();
+    expect(html.match(/data-change="line added"/g)).toHaveLength(82);
+    expect(html).not.toContain("data-truncated");
+    expect(html).not.toContain('class="syn"');
+    // An opened fold is plain too, and the browser doesn't keep it.
+    const fold = await app.request(
+      `/api/revisions/${revision.revision_id}/compare/slow.sh?mode=lines&format=html&from=30&to=31&bfrom=30`,
+    );
+    expect(fold.status).toBe(200);
+    expect(fold.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("serves a diff ahead of a burst of slow highlights, and leaves no backlog", async () => {
+    const revision = await revisions({
+      "slow.sh": ["echo one\n", `echo two\n${slowBash}`],
+      "big.txt": [inOrder, `${inOrder}\nend`],
+    });
+    const api = `/api/revisions/${revision.revision_id}/compare`;
+    const posts = countHighlights();
+    let settled = false;
+    const folds = Promise.all(
+      Array.from({ length: 30 }, async () =>
+        app.request(`${api}/slow.sh?mode=lines&format=html&from=30&to=31&bfrom=30`),
+      ),
+    ).then((responses) => {
+      settled = true;
+      return responses;
+    });
+    await vi.waitFor(() => expect(posts()).toBe(1), { timeout: 1000, interval: 5 });
+    const diff = await app.request(`${api}/big.txt?mode=lines`);
+    expect(await diff.json()).toMatchObject({ truncated: false });
+    expect(settled).toBe(false);
+    for (const response of await folds)
+      expect([response.status, response.headers.get("cache-control")]).toEqual([200, "no-store"]);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(posts()).toBeLessThanOrEqual(2);
+    vi.restoreAllMocks();
   });
 
   it("shows a designed truncated state with links to both versions", async () => {

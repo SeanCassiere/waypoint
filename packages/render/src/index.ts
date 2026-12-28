@@ -10,7 +10,8 @@ import { decodeSource } from "./view.ts";
 export { renderMarkdown, RENDERER_NAME, RENDERER_VERSION } from "./render.ts";
 export { renderText, TEXT_LIMITS, TEXT_RENDERER_NAME, TEXT_RENDERER_VERSION } from "./text.ts";
 export { renderCsv, CSV_LIMITS, CSV_RENDERER_NAME, CSV_RENDERER_VERSION } from "./csv.ts";
-export { viewKind, type ViewKind } from "./view.ts";
+export { sourceLanguage, viewKind, type ViewKind } from "./view.ts";
+export { highlightRows, type HighlightJob, type SourceRow } from "./diff-rows.ts";
 
 type Result = { bytes: Uint8Array; mime: "text/html" };
 /** A renderer of this package: its rendition name, version and render function. */

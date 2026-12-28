@@ -1,25 +1,24 @@
 import githubDark from "@shikijs/themes/github-dark";
 import githubLight from "@shikijs/themes/github-light";
-import { readingTokensCss } from "@waypoint/ui";
+import { readingTokensCss, sharedTokensCss, writerTokensCss } from "@waypoint/ui";
 import { describe, expect, it } from "vitest";
 
 import { GRAMMARS, SYNTAX_COLOURS } from "../src/render.ts";
 
 // Every colour the highlighter can give a token, after SYNTAX_COLOURS, reads at 4.5:1 (WCAG 2 AA)
 // on every ground code sits on in its scheme: the page (`--bg`), the wells (`--code-bg`,
-// `--subtle`) and the `:target` line (`--mark`). D88.
+// `--subtle`) and the `:target` line (`--mark`) (D88), and the writer's Changes page's: a diff
+// card (`--surface`) and its added and removed lines (`--add-bg`, `--del-bg`) (D97).
 
 type Scheme = "light" | "dark";
 
-/** The grounds code sits on, from one scheme's reading tokens. */
-const pick = (map: Record<string, string>): Record<string, string> =>
-  Object.fromEntries(["bg", "code-bg", "subtle", "mark"].map((name) => [name, map[name]!]));
-
-/** The reading palette's grounds: light, and dark overlaid on light. */
-function grounds(): Record<Scheme, Record<string, string>> {
+/** A palette's grounds (the tokens named), light, and dark overlaid on light. */
+function grounds(css: string, names: readonly string[]): Record<Scheme, Record<string, string>> {
+  const pick = (map: Record<string, string>): Record<string, string> =>
+    Object.fromEntries(names.map((name) => [name, map[name]!]));
   const light: Record<string, string> = {};
   const dark: Record<string, string> = {};
-  for (const [, media, body] of readingTokensCss.matchAll(/(@media\([^)]*\)\{)?:root\{([^}]*)\}/g))
+  for (const [, media, body] of css.matchAll(/(@media\([^)]*\)\{)?:root\{([^}]*)\}/g))
     for (const declaration of body!.split(";")) {
       const [name, value] = declaration.split(":");
       if (name?.startsWith("--")) (media ? dark : light)[name.slice(2)] = value!;
@@ -27,7 +26,9 @@ function grounds(): Record<Scheme, Record<string, string>> {
   return { light: pick(light), dark: pick({ ...light, ...dark }) };
 }
 
-function luminance(hex: string): number {
+function luminance(colour: string): number {
+  // `#fff` is `#ffffff`.
+  const hex = colour.length === 4 ? colour.replace(/[\da-f]/gi, "$&$&") : colour;
   const [r, g, b] = [1, 3, 5].map((i) => {
     const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
     return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
@@ -47,7 +48,12 @@ function ratio(a: string, b: string): number {
 const UNUSED_SCOPES = ["carriage-return", "markup.ignored", "markup.untracked"];
 
 const themes = { light: githubLight, dark: githubDark } as const;
-const GROUNDS = grounds();
+const reading = grounds(readingTokensCss, ["bg", "code-bg", "subtle", "mark"]);
+const changes = grounds(sharedTokensCss + writerTokensCss, ["surface", "add-bg", "del-bg"]);
+const GROUNDS = {
+  light: { ...reading.light, ...changes.light },
+  dark: { ...reading.dark, ...changes.dark },
+};
 
 function tokenColours(scheme: Scheme): string[] {
   const theme = themes[scheme];

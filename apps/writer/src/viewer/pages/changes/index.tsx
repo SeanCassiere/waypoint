@@ -4,7 +4,7 @@ import type { Context } from "hono";
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 
-import { compareManifests, type FileDiff } from "../../../compare.ts";
+import { compareManifests, HIGHLIGHT_TIME_BUDGET_MS, type FileDiff } from "../../../compare.ts";
 import type { HttpServices } from "../../../http.ts";
 import { isLive } from "../../../shares.ts";
 import { shellPath } from "../../../viewer-paths.ts";
@@ -159,6 +159,8 @@ export async function changesPage(
   const start = focused ? Math.max(0, Math.floor(Number(c.req.query("from") ?? 0)) || 0) : 0;
   const foldsOpen = focused && c.req.query("folds") === "open";
   const budget = { block: PAGE_BLOCKS, line: PAGE_LINES };
+  // The page's files share one time budget for syntax colours; a file it doesn't reach is plain.
+  let highlightMs = HIGHLIGHT_TIME_BUDGET_MS;
   const texts = new Map<string, string>();
   for (const file of changed) {
     const diff = diffs.get(file.path);
@@ -191,6 +193,12 @@ export async function changesPage(
         foldsOpen,
         href,
         render: (sources, links) => extras.renderFragments(sources, links),
+        highlight: async (lines) => {
+          const started = Date.now();
+          const coloured = await extras.highlightRows(file, lines, highlightMs);
+          highlightMs -= Date.now() - started;
+          return coloured;
+        },
       }),
     );
   }

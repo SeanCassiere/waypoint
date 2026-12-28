@@ -559,6 +559,16 @@ details.folded[open] > summary.fold .ic {
 .lines .ln.del .s {
   color: var(--del);
 }
+/* Syntax colours: each token carries one for light and one for dark. They reach 4.5:1 on the rows'
+   fills but not on the word marks, so those hold no tokens. */
+.lines .syn span {
+  color: var(--shiki-light);
+}
+@media (prefers-color-scheme: dark) {
+  .lines .syn span {
+    color: var(--shiki-dark);
+  }
+}
 .lines .ln.del del,
 .lines .ln.add ins {
   border-radius: 2px;
