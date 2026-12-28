@@ -54,7 +54,7 @@ pnpm dev:stack                  # writer http://127.0.0.1:7440, reader http://12
 - **It can't catch permission mistakes.** The stand-ins accept any token or signature, so a reader
   that tried to write, or a wrong credential, would only fail against the real services.
 - It runs on Linux x64 and arm64 and on macOS arm64, but has only been tested on Linux x64.
-- CI runs it too (`tests/dev-stack.test.ts`, skipped without `TURSODB_BIN`).
+- CI runs it too (`tests/dev-stack.test.ts`).
 
 Before you open a PR:
 
@@ -63,16 +63,12 @@ pnpm check      # format check, type-aware lint, typecheck, third-party notices,
 pnpm build      # every package (tsdown, esbuild, Wrangler's dry run for the reader)
 ```
 
-- **Sync tests** need a local Turso sync server (Linux x64 or arm64, or macOS arm64). They're skipped
-  unless `TURSODB_BIN` is set, and `pnpm test` ends by saying so. For example, on Linux x64:
-
-  ```bash
-  bash scripts/fetch-tursodb.sh   # prints the export line for your machine
-  export TURSODB_BIN=$PWD/.tools/turso_cli-x86_64-unknown-linux-gnu/tursodb
-  ```
-
-  These tests and `pnpm dev:stack` stop if `tursodb` isn't the version this checkout pins, which can
-  change when you pull or switch branches. The message says what to run.
+- **The sync tests and the `pnpm dev:stack` test** need `tursodb`, Turso's local sync server (Linux
+  x64 or arm64, or macOS arm64). Run `bash scripts/fetch-tursodb.sh` once, and `pnpm test` includes
+  them. Until then they're skipped, and `pnpm test` ends by saying so. They and `pnpm dev:stack` stop
+  if `tursodb` isn't the version this checkout pins, which can change when you pull or switch
+  branches. The message says what to run. To use another copy, set `TURSODB_BIN` to its
+  absolute path.
 
 - **Browser tests** run the writer viewer and the public reader shell in a real Chromium, after
   `pnpm build`:

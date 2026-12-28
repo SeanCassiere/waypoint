@@ -8,7 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { describe, expect, it } from "vitest";
 
-import { findTursodb } from "../../../scripts/tursodb.ts";
+import { findTursodb, hasTursodb } from "../../../scripts/tursodb.ts";
 import type { Config } from "../src/config.ts";
 import { openDatabases } from "../src/db.ts";
 import { guardEnvironment, migrate, waypointMigrations } from "../src/migrations.ts";
@@ -31,7 +31,7 @@ async function ready(port: number, remaining = 100): Promise<void> {
   }
 }
 describe("sync network I/O", () => {
-  it.skipIf(!process.env.TURSODB_BIN)(
+  it.skipIf(!hasTursodb())(
     "does not hold the statement mutex across a slow push",
     async () => {
       const bin = findTursodb();

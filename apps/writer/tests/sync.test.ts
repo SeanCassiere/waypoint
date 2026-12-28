@@ -8,7 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { describe, it, expect } from "vitest";
 
-import { findTursodb } from "../../../scripts/tursodb.ts";
+import { findTursodb, hasTursodb } from "../../../scripts/tursodb.ts";
 import { BlobStore } from "../src/blob-store.ts";
 import { MemoryBucket } from "../src/bucket.ts";
 import { WriterCommitter } from "../src/committer.ts";
@@ -36,7 +36,7 @@ async function waitForServer(url: string, attempts: number): Promise<boolean> {
   }
 }
 describe("production SyncClient", () => {
-  it.skipIf(!process.env.TURSODB_BIN)(
+  it.skipIf(!hasTursodb())(
     "pulls, pushes, and checkpoints through a local sync server",
     async () => {
       const bin = findTursodb();
@@ -203,7 +203,7 @@ describe("production SyncClient", () => {
     },
     30000,
   );
-  it.skipIf(!process.env.TURSODB_BIN)(
+  it.skipIf(!hasTursodb())(
     "drops cached statements when a pull brings data and schema changes",
     async () => {
       const bin = findTursodb();

@@ -116,7 +116,7 @@ The MCP launcher fetches `/mcp/server.mjs` from the writer and **executes it** (
 - **The stand-ins check nothing.** They accept any token and any signature, and the reader's "read-only" credentials could write. So the stack says nothing about permissions: rule 4's token scopes can only be tested against the real services. Any user or process on the machine can read and change its data.
 - **Every program listens on `127.0.0.1` and gets only `127.0.0.1` URLs**, built in code with no option to change the host.
 - **No setting of the shell reaches a program.** Each environment is built from an allowlist (`PATH`, `TMPDIR` and a few terminal variables) plus the stack's own values, rather than by removing known names. Wrangler gets a home directory inside the data directory, so it never sees a contributor's Cloudflare login, and an explicit `--env-file` (mode 600), which keeps it from loading a `.dev.vars` or `.env` in `apps/reader`. Its usage statistics, error reports and update check are off.
-- **`tursodb` is downloaded only by running `scripts/fetch-tursodb.sh`**, which pins the version and each platform's SHA-256. `TURSODB_BIN` runs whatever it names, if that reports the pinned version. The version check catches a stale binary, not a tampered one: it asks the binary itself.
+- **`tursodb` is downloaded only by running `scripts/fetch-tursodb.sh`**, which pins the version and each platform's SHA-256. Once it's in `.tools/`, `pnpm dev:stack` and the tests run it. `TURSODB_BIN` instead runs whatever it names, if that reports the pinned version. The version check catches a stale binary, not a tampered one: it asks the binary itself.
 
 ## Deploy pipeline
 

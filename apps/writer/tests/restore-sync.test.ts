@@ -9,7 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { describe, expect, it } from "vitest";
 
-import { findTursodb } from "../../../scripts/tursodb.ts";
+import { findTursodb, hasTursodb } from "../../../scripts/tursodb.ts";
 import { BlobStore } from "../src/blob-store.ts";
 import { MemoryBucket } from "../src/bucket.ts";
 import { WriterCommitter } from "../src/committer.ts";
@@ -78,7 +78,7 @@ function config(dataDir: string, portNumber: number): Config {
 }
 
 describe("bucket disaster recovery", () => {
-  it.skipIf(!process.env.TURSODB_BIN)(
+  it.skipIf(!hasTursodb())(
     "restores HTTP writes into a fresh sync server",
     async () => {
       const bin = findTursodb();

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Downloads the local Turso sync server that the sync tests and `pnpm dev:stack` use into .tools/.
+# Downloads the local Turso sync server that `pnpm dev:stack` and the sync tests use into .tools/,
+# where they find it.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 version=v0.8.3
@@ -30,4 +31,4 @@ printf '%s  %s\n' "$sha256" "$archive" | "${check[@]}" -c -
 tar -xJf "$archive" -C .tools
 binary=.tools/turso_cli-$target/tursodb
 chmod +x "$binary"
-echo "pnpm dev:stack finds it there. For the sync tests: export TURSODB_BIN=$PWD/$binary"
+echo "Downloaded $binary. pnpm dev:stack and pnpm test find it there."

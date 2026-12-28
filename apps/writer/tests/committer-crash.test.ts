@@ -10,7 +10,7 @@ import { mintRevisionId, newId, parseId, publicIdFor } from "@waypoint/core";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { findTursodb } from "../../../scripts/tursodb.ts";
+import { findTursodb, hasTursodb } from "../../../scripts/tursodb.ts";
 import { BlobStore } from "../src/blob-store.ts";
 import { MemoryBucket } from "../src/bucket.ts";
 import {
@@ -225,7 +225,7 @@ async function assertGcRowsBeforeFileRemoval(first: Harness, hash: string): Prom
   ).toBeTruthy();
 }
 describe("committer crash recovery with a fresh process state", () => {
-  it.skipIf(!process.env.TURSODB_BIN).each(commitSteps)(
+  it.skipIf(!hasTursodb()).each(commitSteps)(
     "recovers from %s",
     async (point) => {
       const bin = findTursodb();
@@ -288,7 +288,7 @@ describe("committer crash recovery with a fresh process state", () => {
   );
 
   it
-    .skipIf(!process.env.TURSODB_BIN)
+    .skipIf(!hasTursodb())
     .each([
       "purge_after_bucket",
       "purge_after_rows",
@@ -415,7 +415,7 @@ describe("committer crash recovery with a fresh process state", () => {
 });
 
 describe("two writers on one database", () => {
-  it.skipIf(!process.env.TURSODB_BIN)(
+  it.skipIf(!hasTursodb())(
     "commits a revision whose rendition key the other writer committed mid-commit (D90)",
     async () => {
       const bin = findTursodb();

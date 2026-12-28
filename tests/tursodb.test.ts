@@ -1,6 +1,6 @@
-// The version check in front of `pnpm dev:stack` and the sync tests (scripts/tursodb.ts), on made-up
-// checkouts with a pin and binaries of their own.
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+// How `pnpm dev:stack` and the tests find tursodb and check its version (scripts/tursodb.ts), on
+// made-up checkouts with a pin and binaries of their own.
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fetched as fetchedPath,
   findTursodb,
+  hasTursodb,
   pinnedVersion,
   teardown,
 } from "../scripts/tursodb.ts";
@@ -23,6 +24,7 @@ beforeEach(async () => {
   fetched = join(checkout, fetchedPath ?? "");
   await mkdir(join(checkout, "scripts"), { recursive: true });
   await writeFile(join(checkout, "scripts/fetch-tursodb.sh"), "set -e\nversion=v1.2.3\n");
+  vi.stubEnv("TURSODB_BIN", "");
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
@@ -36,8 +38,8 @@ async function binary(path: string, script: string): Promise<string> {
   await writeFile(path, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
   return path;
 }
-/** What it says about this TURSODB_BIN. */
-function refusal(chosen: string): string {
+/** What it says about this TURSODB_BIN, or about the checkout's own copy. */
+function refusal(chosen?: string): string {
   try {
     findTursodb({ chosen, checkout });
   } catch (error) {
@@ -55,6 +57,47 @@ describe.skipIf(!fetchedPath)("findTursodb", () => {
     }
   });
 
+  it("uses this checkout's own copy when TURSODB_BIN is unset, once there is one", async () => {
+    expect(hasTursodb(checkout)).toBe(false);
+    await binary(fetched, 'echo "Turso 1.2.3"');
+    expect(hasTursodb(checkout)).toBe(true);
+    expect(findTursodb({ checkout })).toBe(fetched);
+    // A stale one is refused, not skipped.
+    await binary(fetched, 'echo "Turso 1.2.2"');
+    expect(hasTursodb(checkout)).toBe(true);
+    expect(refusal()).toBe(
+      "tursodb is 1.2.2, but this checkout needs 1.2.3. Run `bash scripts/fetch-tursodb.sh`.",
+    );
+  });
+
+  it("refuses its own copy behind a link, which turbo doesn't follow, but not a linked checkout", async () => {
+    const path = await binary(join(scratch, "shared", fetchedPath!), 'echo "Turso 1.2.3"');
+    // `.tools`, the directory in it, and the binary.
+    for (let link = fetchedPath!; link !== "."; link = dirname(link)) {
+      await mkdir(dirname(join(checkout, link)), { recursive: true });
+      await symlink(join(scratch, "shared", link), join(checkout, link));
+      expect(hasTursodb(checkout)).toBe(true);
+      expect(refusal()).toContain(`set TURSODB_BIN to ${await realpath(path)} to use that copy`);
+      expect(findTursodb({ chosen: path, checkout })).toBe(path);
+      await rm(join(checkout, ".tools"), { recursive: true });
+    }
+
+    await binary(fetched, 'echo "Turso 1.2.3"');
+    const alias = join(scratch, "alias");
+    await symlink(checkout, alias);
+    expect(findTursodb({ checkout: alias })).toBe(join(alias, fetchedPath!));
+  });
+
+  it("prefers TURSODB_BIN, and refuses one that isn't there instead of skipping", async () => {
+    await binary(fetched, 'echo "Turso 1.2.3"');
+    const chosen = join(scratch, "elsewhere/tursodb");
+    vi.stubEnv("TURSODB_BIN", chosen);
+    expect(hasTursodb(checkout)).toBe(true);
+    expect(() => findTursodb({ checkout })).toThrow(`There's no tursodb at ${chosen}`);
+    await binary(chosen, 'echo "Turso 1.2.3"');
+    expect(findTursodb({ checkout })).toBe(chosen);
+  });
+
   it("refuses this checkout's own copy when it's another version, and says what to run", async () => {
     for (const version of ["1.2.2", "1.2.30", "1.2.3-pre.1"])
       expect(refusal(await binary(fetched, `echo "Turso ${version}"`))).toBe(
@@ -65,11 +108,11 @@ describe.skipIf(!fetchedPath)("findTursodb", () => {
     expect(refusal(fetched.replace(checkout, join(scratch, "alias")))).not.toContain("TURSODB_BIN");
   });
 
-  it("says to repoint a TURSODB_BIN from elsewhere, which fetching alone wouldn't fix", async () => {
+  it("says to unset a TURSODB_BIN from elsewhere, which fetching alone wouldn't fix", async () => {
     for (const path of [join(scratch, "other/tursodb"), join(checkout, ".tools/old-tursodb")]) {
       const chosen = await binary(path, 'echo "Turso 1.2.2"');
       expect(refusal(chosen)).toBe(
-        `tursodb is 1.2.2, but this checkout needs 1.2.3. Run \`bash scripts/fetch-tursodb.sh\`. TURSODB_BIN is ${chosen}, which isn't this checkout's copy: also set it to the path that prints. (Unset, pnpm dev:stack uses this checkout's copy, but the tests are skipped.)`,
+        `tursodb is 1.2.2, but this checkout needs 1.2.3. Run \`bash scripts/fetch-tursodb.sh\`. TURSODB_BIN is ${chosen}, which isn't this checkout's copy: also unset it.`,
       );
     }
   });
@@ -98,12 +141,16 @@ describe.skipIf(!fetchedPath)("findTursodb", () => {
   });
 });
 
-it("says that tests were skipped only when they were", () => {
+it("says that tests were skipped only when they were", async () => {
   const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.stubEnv("TURSODB_BIN", "/some/tursodb");
-  teardown();
+  teardown(checkout);
   expect(log).not.toHaveBeenCalled();
   vi.stubEnv("TURSODB_BIN", "");
-  teardown();
+  teardown(checkout);
   expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("Skipped the sync"));
+  if (!fetchedPath) return;
+  await binary(fetched, 'echo "Turso 1.2.3"');
+  teardown(checkout);
+  expect(log).toHaveBeenCalledOnce();
 });

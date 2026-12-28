@@ -66,6 +66,7 @@ jobs:
       # CPU-budget and timing tests, one package at a time (`pnpm test:timing`).
       - run: pnpm test
         env:
+          # Tests find it by themselves; naming it makes them fail, not skip, if it's missing.
           TURSODB_BIN: ${{ github.workspace }}/.tools/turso_cli-x86_64-unknown-linux-gnu/tursodb
   # Check the standalone reader build without the remote cache.
   build-reader:
