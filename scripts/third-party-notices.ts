@@ -139,16 +139,6 @@ const missingLicenseFiles = new Map<string, MissingLicenseFile>(
     "@cloudflare/workerd-linux-arm64": workerd,
     "@esbuild/linux-x64": esbuild,
     "@esbuild/linux-arm64": esbuild,
-    "undici-types": {
-      license: "MIT",
-      source: "`LICENSE` of https://github.com/nodejs/undici",
-      file: "undici.txt",
-    },
-    tr46: {
-      license: "MIT",
-      source: "`LICENSE.md` of https://github.com/jsdom/tr46",
-      file: "tr46.txt",
-    },
     "@aws-sdk/credential-provider-http": awsSdk,
     "@aws-sdk/credential-provider-login": awsSdk,
     "@aws-sdk/nested-clients": awsSdk,
