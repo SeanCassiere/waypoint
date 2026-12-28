@@ -31,7 +31,8 @@ from the writer and its link works too; revoke it and the reader answers 404 wit
 - It ignores `WAYPOINT_*`, `TURSO_*` and `R2_*` variables in your shell and never contacts a cloud.
 - The writer needs Turso's native package, which exists for Linux x64 and arm64 (glibc), macOS arm64
   and Windows x64. So it can't run on an Intel Mac. It's used and tested on Linux x64, and was checked
-  by hand on macOS 27 on Apple Silicon (CI has no Mac job). Linux arm64 and Windows are untested.
+  by hand on macOS 27 on Apple Silicon, without the browser tests (CI has no Mac job). Linux arm64 and
+  Windows are untested.
 
 **When you change sync, storage or the Worker**, use `pnpm dev:stack` as well. It's closer to
 production: the built writer with real Turso Sync, and the reader's Worker under Wrangler, each

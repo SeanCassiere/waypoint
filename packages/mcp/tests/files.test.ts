@@ -61,7 +61,7 @@ it("detects normalized collisions and aborts the walk at the file limit", async 
   expect((await walkSourceDir({ dir })).map((file) => file.path)).toEqual(["é.txt"]);
   await writeFile(precomposed, "one");
   // macOS's file systems treat both names as one file, so there the second write replaced the first
-  // file's content and nothing can collide. Anywhere else, the walk must report the conflict.
+  // file's content and nothing can collide. Where both files exist, the walk must report the conflict.
   const sameFile = (await readFile(decomposed, "utf8")) === "one";
   const outcome = await walkSourceDir({ dir }).then(
     (files) => files.map((file) => file.path),
