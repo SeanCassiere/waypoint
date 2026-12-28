@@ -22,6 +22,7 @@ import {
   type AddRevisionRequest,
   type BuildInfo,
 } from "@waypoint/core";
+import { sourceLanguage, TEXT_LIMITS } from "@waypoint/render";
 import { Hono } from "hono";
 import { Context } from "hono";
 import { z } from "zod";
@@ -36,9 +37,11 @@ import {
   DiffCache,
   DiffWorkers,
   MAX_SIDE_BYTES,
+  HIGHLIGHT_TIME_BUDGET_MS,
   splitLines,
   type CompareFile,
   type FileDiff,
+  type LineDiffRow,
 } from "./compare.ts";
 import { compression } from "./compression.ts";
 import { inSeries, type Db, type DbHandle } from "./db.ts";
@@ -280,6 +283,32 @@ export function createApp(s: HttpServices): Hono {
     });
     if (!result.truncated) diffs.set(key, result);
     return result;
+  }
+  /** Syntax colours for a line diff's rows (see ViewerExtras). A file is coloured up to the same
+   * limits as its text view; over them, or without a language, its rows stay plain for good. */
+  async function highlightRows(
+    file: CompareFile,
+    rows: readonly LineDiffRow[],
+    budgetMs: number,
+  ): Promise<(string | null)[] | undefined> {
+    const deadline = Date.now() + budgetMs;
+    const language = sourceLanguage(file.mime);
+    // Only removed lines come from the base.
+    const base = rows.some((row) => row.op === "delete") ? file.base : null;
+    const head = rows.some((row) => row.op === "equal" || row.op === "insert") ? file.head : null;
+    if (!language || Math.max(base?.size ?? 0, head?.size ?? 0) > TEXT_LIMITS.highlightBytes)
+      return [];
+    if (budgetMs <= 0) return undefined;
+    const [baseText, headText] = await Promise.all([blobText(base), blobText(head)]);
+    if (baseText === undefined || headText === undefined) return undefined;
+    return diffWorkers.highlight({
+      // Split as diffTextLines does, so the numbers agree with the line diff's.
+      base: splitLines(baseText ?? ""),
+      head: splitLines(headText ?? ""),
+      rows,
+      language,
+      deadline,
+    });
   }
   async function compareRevisions(id: string, baseId: string | undefined) {
     const head = await s.reads.revision(id);
@@ -1201,8 +1230,16 @@ export function createApp(s: HttpServices): Hono {
         const lines = splitLines(text);
         if (to - 1 > lines.length)
           throw new WaypointError("validation_failed", "Invalid line range");
-        return c.html(foldLinesFragment(lines.slice(from - 1, to - 1), bfrom, from), 200, {
-          "cache-control": "private, max-age=3600",
+        const rows = lines.slice(from - 1, to - 1).map((line, at) => ({
+          op: "equal" as const,
+          base: bfrom + at,
+          head: from + at,
+          text: line,
+        }));
+        const coloured = await highlightRows(file, rows, HIGHLIGHT_TIME_BUDGET_MS);
+        // Late colours may be ready next time: don't keep the plain lines.
+        return c.html(foldLinesFragment(rows, coloured), 200, {
+          "cache-control": coloured ? "private, max-age=3600" : "no-store",
         });
       }
       // A folded run of the Changes page, rendered: blocks [from, to) of the block diff.
@@ -1470,6 +1507,7 @@ export function createApp(s: HttpServices): Hono {
     viewerApp(s, {
       serverBundle: async () => (await serverBundle)?.hash.slice(0, 7) ?? null,
       fileDiff,
+      highlightRows,
       renderFragments: (sources, links) => diffWorkers.fragments(sources, links),
       watchers: () => [...watchers.values()],
     }),

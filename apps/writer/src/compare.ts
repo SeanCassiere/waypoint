@@ -8,7 +8,7 @@
 import { Worker } from "node:worker_threads";
 
 import { isMarkdown, isTextMime, type Manifest } from "@waypoint/core";
-import type { FragmentLinks } from "@waypoint/render";
+import type { FragmentLinks, HighlightJob } from "@waypoint/render";
 import { diffArrays, diffLines, diffWordsWithSpace } from "diff";
 
 import { workerEntry } from "./layout.ts";
@@ -206,6 +206,8 @@ const MAX_EDIT_LENGTH = 10_000;
 const MAX_WORD_EDIT_LENGTH = 500;
 /** Wall-clock budget for the jsdiff calls of one file diff. */
 export const DIFF_TIME_BUDGET_MS = 1000;
+/** How long one Changes page, or one opened fold, waits for syntax colours in total. */
+export const HIGHLIGHT_TIME_BUDGET_MS = 1500;
 
 class TooComplex extends Error {}
 
@@ -591,7 +593,8 @@ type DiffJob = {
 // The fragments job carries link data, not a resolver: a function can't be posted to a worker.
 export type WorkerJob =
   | ({ kind: "diff" } & DiffJob)
-  | { kind: "fragments"; sources: string[]; links?: FragmentLinks };
+  | { kind: "fragments"; sources: string[]; links?: FragmentLinks }
+  | ({ kind: "highlight" } & HighlightJob);
 /** Inputs up to this size (both sides, UTF-16 units) are diffed inline; larger go to a worker. */
 export const INLINE_DIFF_MAX = 32 * 1024;
 
@@ -604,10 +607,10 @@ function startDiffWorker(): Worker {
 }
 
 /**
- * Runs diffs and Changes-page Markdown fragments off the event loop: a few long-lived workers,
- * one job each at a time, and a hard wall-clock limit per job. A worker that overruns is
- * terminated and the job falls back (a truncated diff, or fragments shown as source), so a
- * pathological input can't hold the writer.
+ * Runs diffs, Changes-page Markdown fragments and syntax colours off the event loop: a few
+ * long-lived workers, one job each at a time, and a hard wall-clock limit per job. A worker that
+ * overruns is terminated and the job falls back (a truncated diff, fragments shown as source, or
+ * lines without colours), so a pathological input can't hold the writer.
  */
 export class DiffWorkers {
   private readonly idle: Worker[] = [];
@@ -650,6 +653,24 @@ export class DiffWorkers {
       : sources.map(() => null);
   }
 
+  /**
+   * Colours a finished diff's rows (see highlightRows in @waypoint/render): a job of its own, so
+   * it can't cost the diff. `undefined`: late or failed. At the deadline the caller stops waiting,
+   * queued or not, but the worker carries on: the job ends soon after by itself, and a first one
+   * leaves the grammars loaded for the next.
+   */
+  async highlight(job: HighlightJob): Promise<(string | null)[] | undefined> {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), Math.max(0, job.deadline - Date.now()));
+    });
+    const result = await Promise.race([this.run({ kind: "highlight", ...job }), late]);
+    clearTimeout(timer);
+    return Array.isArray(result)
+      ? result.map((item) => (typeof item === "string" ? item : null))
+      : undefined;
+  }
+
   /** Stops idle workers (tests and shutdown). */
   async close(): Promise<void> {
     await Promise.all(this.idle.splice(0).map((worker) => worker.terminate()));
@@ -668,7 +689,12 @@ export class DiffWorkers {
 
   /** Resolves with the worker's reply, or `undefined` if the worker failed or overran. */
   private dispatch(job: WorkerJob): Promise<unknown> {
-    const label = job.kind === "diff" ? `diff of ${job.file.path}` : "fragment rendering";
+    const label =
+      job.kind === "diff"
+        ? `diff of ${job.file.path}`
+        : job.kind === "highlight"
+          ? "syntax highlighting"
+          : "fragment rendering";
     let worker: Worker;
     try {
       worker = this.idle.pop() ?? startDiffWorker();

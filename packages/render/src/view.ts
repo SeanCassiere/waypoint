@@ -1,4 +1,4 @@
-import { normalizeMime } from "@waypoint/core";
+import { isMarkdown, normalizeMime } from "@waypoint/core";
 
 import { escapeHtml, FRAME_REPORTER, readingCss, type ShikiLanguage } from "./render.ts";
 
@@ -53,6 +53,13 @@ export function viewKind(mime: string): ViewKind {
   if (/^application\/[\w.+-]+\+yaml$/u.test(essence)) return yaml;
   if (/^application\/[\w.+-]+\+xml$/u.test(essence)) return xml;
   return text;
+}
+
+/** The Shiki language of a text file shown as source: its view's, and for Markdown and HTML, which
+ * have no text view, their own. */
+export function sourceLanguage(mime: string): ShikiLanguage | null {
+  if (isMarkdown(mime)) return "markdown";
+  return normalizeMime(mime) === "text/html" ? "html" : viewKind(mime).language;
 }
 
 /** UTF-8 decoded like markdown: lossy replacement is deterministic; a BOM is kept for the caller. */

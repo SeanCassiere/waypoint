@@ -6,7 +6,7 @@ import type { Context } from "hono";
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 
-import type { CompareFile, FileDiff } from "../../compare.ts";
+import type { CompareFile, FileDiff, LineDiffRow } from "../../compare.ts";
 import {
   STALLED_AFTER_MS,
   type CollectionHealth,
@@ -31,6 +31,13 @@ export interface ViewerExtras {
   fileDiff(file: CompareFile, mode: "blocks" | "lines"): Promise<FileDiff>;
   /** Renders Changes-page Markdown fragments off the event loop; `null` means show source. */
   renderFragments(sources: string[], links?: FragmentLinks): Promise<(string | null)[]>;
+  /** A line diff's rows as syntax-coloured HTML, made off the event loop: null or missing entries
+   * stay plain, and `undefined` (late or failed) isn't worth keeping. */
+  highlightRows(
+    file: CompareFile,
+    rows: readonly LineDiffRow[],
+    budgetMs: number,
+  ): Promise<(string | null)[] | undefined>;
   /** Agents currently long-polling for a new revision (B5). */
   watchers?(): { collection_id: string; after: string; since: number; client: string | null }[];
 }

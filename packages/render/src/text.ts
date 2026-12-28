@@ -1,3 +1,4 @@
+import type { GrammarState, ThemedToken, TokensResult } from "@shikijs/core";
 import { rendererFor } from "@waypoint/core";
 
 import { getHighlighter, SYNTAX_COLOURS, type ShikiLanguage } from "./render.ts";
@@ -39,6 +40,34 @@ export const TEXT_LIMITS: {
 
 const colour = /^#[0-9a-fA-F]{3,8}$/u;
 
+/** Tokens in both schemes' syntax colours. The Changes page also passes a time limit per line and
+ * where the lines before these left off. */
+export function codeTokens(
+  instance: Awaited<ReturnType<typeof getHighlighter>>,
+  lines: readonly string[],
+  language: ShikiLanguage,
+  options: { tokenizeTimeLimit: number; grammarState?: GrammarState } = { tokenizeTimeLimit: 0 },
+): TokensResult {
+  return instance.codeToTokens(lines.join("\n"), {
+    lang: language,
+    themes: { light: "github-light", dark: "github-dark" },
+    defaultColor: false,
+    colorReplacements: SYNTAX_COLOURS,
+    tokenizeMaxLineLength: 5000,
+    ...options,
+  });
+}
+
+/** A token's two colours as a style attribute's value; undefined when it has none. */
+export function tokenStyle(token: ThemedToken): string | undefined {
+  const style = token.htmlStyle;
+  const light = typeof style === "object" ? style["--shiki-light"] : undefined;
+  const dark = typeof style === "object" ? style["--shiki-dark"] : undefined;
+  return light !== undefined && dark !== undefined && colour.test(light) && colour.test(dark)
+    ? `--shiki-light:${light};--shiki-dark:${dark}`
+    : undefined;
+}
+
 /** Each line's highlighted HTML, or undefined when Shiki's lines don't match the source's. */
 async function highlightLines(
   lines: readonly string[],
@@ -46,14 +75,7 @@ async function highlightLines(
 ): Promise<string[] | undefined> {
   try {
     const instance = await getHighlighter();
-    const { tokens } = instance.codeToTokens(lines.join("\n"), {
-      lang: language,
-      themes: { light: "github-light", dark: "github-dark" },
-      defaultColor: false,
-      colorReplacements: SYNTAX_COLOURS,
-      tokenizeTimeLimit: 0,
-      tokenizeMaxLineLength: 5000,
-    });
+    const { tokens } = codeTokens(instance, lines, language);
     if (tokens.length !== lines.length) return undefined;
     const html: string[] = [];
     for (const [index, line] of tokens.entries()) {
@@ -62,16 +84,9 @@ async function highlightLines(
       html.push(
         line
           .map((token) => {
-            const style = token.htmlStyle;
-            const light = typeof style === "object" ? style["--shiki-light"] : undefined;
-            const dark = typeof style === "object" ? style["--shiki-dark"] : undefined;
+            const style = tokenStyle(token);
             const content = escapeView(token.content);
-            return light !== undefined &&
-              dark !== undefined &&
-              colour.test(light) &&
-              colour.test(dark)
-              ? `<span style="--shiki-light:${light};--shiki-dark:${dark}">${content}</span>`
-              : content;
+            return style ? `<span style="${style}">${content}</span>` : content;
           })
           .join(""),
       );

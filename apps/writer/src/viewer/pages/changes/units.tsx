@@ -101,7 +101,7 @@ class Fragments {
   private readonly sources: string[] = [];
   private readonly fallbacks: Child[] = [];
   private readonly decorators: (((html: string) => string | null) | undefined)[] = [];
-  /** Whether rendering likely ran out of time (see fill). */
+  /** Whether the time budget likely cut this body's rendering (see fill) or its syntax colours. */
   fellBack = false;
   add(markdown: string, fallback: Child, decorate?: (html: string) => string | null): number {
     this.sources.push(markdown);
@@ -116,7 +116,7 @@ class Fragments {
     const output = await render(this.sources);
     // The worker's time budget runs out at the end of the list, so a missing last fragment
     // means this rendering may be incomplete; a single oversized block shows as source anyway.
-    this.fellBack = output.length > 0 && typeof output.at(-1) !== "string";
+    if (output.length > 0 && typeof output.at(-1) !== "string") this.fellBack = true;
     const rendered = output.map((fragment, index) => {
       const decorate = this.decorators[index];
       return typeof fragment === "string" && decorate ? decorate(fragment) : fragment;
@@ -549,13 +549,13 @@ class HtmlCache {
 const bodies = new HtmlCache(48 * 1024 * 1024);
 async function cachedHtml(
   key: string,
-  build: (frags: Fragments) => Child,
+  build: (frags: Fragments) => Child | Promise<Child>,
   render: (sources: string[]) => Promise<(string | null)[]>,
 ): Promise<string> {
   const cached = bodies.get(key);
   if (cached !== undefined) return cached;
   const frags = new Fragments();
-  const node = <>{build(frags)}</>;
+  const node = <>{await build(frags)}</>;
   const html = await frags.fill((await node).toString(), render);
   // A rendering cut short by the time budget may complete next time: don't keep it.
   if (!frags.fellBack) bodies.set(key, html);
@@ -611,19 +611,28 @@ const ENTITIES: Record<string, string> = {
   '"': "&quot;",
   "'": "&#39;",
 };
-/** Unchanged source lines as the Changes page's line rows, numbered from `baseStart` and
- * `headStart`: what an opened source-view hunk loads. */
+/** Unchanged source lines as the Changes page's line rows, coloured where `coloured` has HTML:
+ * what an opened source-view hunk loads. */
 export function foldLinesFragment(
-  lines: readonly string[],
-  baseStart: number,
-  headStart: number,
+  rows: readonly LineDiffRow[],
+  coloured: readonly (string | null)[] = [],
 ): string {
-  return lines
-    .map(
-      (text, at) =>
-        `<div class="ln"><span class="n">${baseStart + at}</span><span class="n">${headStart + at}</span><span class="s"> </span><span>${text.replace(/[&<>"']/g, (char) => ENTITIES[char] ?? char)}</span></div>`,
-    )
+  return rows
+    .map((row, at) => {
+      const html = coloured[at] ?? null;
+      const content =
+        html === null
+          ? `<span>${row.text.replace(/[&<>"']/g, (char) => ENTITIES[char] ?? char)}</span>`
+          : `<span class="syn">${html}</span>`;
+      return `<div class="ln"><span class="n">${row.base ?? ""}</span><span class="n">${row.head ?? ""}</span><span class="s"> </span>${content}</div>`;
+    })
     .join("");
+}
+/** A line row's content: its syntax-coloured HTML (highlightRows), or its text and word marks. */
+function LineText(props: { row: LineDiffRow; html: string | null }) {
+  const { row, html } = props;
+  if (html !== null) return <span class="syn">{raw(html)}</span>;
+  return <span>{row.words ? <Words words={row.words} /> : row.text}</span>;
 }
 /** Where a line diff's hunks load from, and the file they otherwise link to. */
 interface LineFoldLinks {
@@ -635,6 +644,8 @@ interface LineFoldLinks {
 }
 function LineDiff(props: {
   rows: readonly LineDiffRow[];
+  /** Each row's syntax-coloured HTML, where it has any. */
+  coloured: readonly (string | null)[];
   /** Index of the first row in the full diff (spans are keyed by full indices). */
   offset: number;
   spans: Map<number, { base: number; head: number; count: number }>;
@@ -685,7 +696,7 @@ function LineDiff(props: {
                 <span class="vh">{row.op === "insert" ? "added" : "removed"}</span>
               </span>
             )}
-            <span>{row.words ? <Words words={row.words} /> : row.text}</span>
+            <LineText row={row} html={props.coloured[index] ?? null} />
           </div>
         ),
       )}
@@ -823,6 +834,8 @@ export function textBody(options: {
   foldsOpen: boolean;
   href: (params: Record<string, string>) => string;
   render: (sources: string[], links?: FragmentLinks) => Promise<(string | null)[]>;
+  /** Colours a line diff's rows (ViewerExtras.highlightRows). */
+  highlight: (rows: readonly LineDiffRow[]) => Promise<(string | null)[] | undefined>;
 }): Promise<string> {
   const { ctx, file, diff, window, href } = options;
   // Relative links resolve into this revision (the key below includes the revision).
@@ -869,23 +882,30 @@ export function textBody(options: {
     };
     return cachedHtml(
       key,
-      () => (
-        <>
-          <LineDiff
-            rows={rows.slice(window.from, window.from + window.limit)}
-            offset={window.from}
-            spans={hunkSpans(rows)}
-            fold={lineFold}
-          />
-          <WindowNote
-            unit="line"
-            total={rows.length}
-            window={window}
-            focused={options.focused}
-            href={at}
-          />
-        </>
-      ),
+      async (frags) => {
+        const shown = rows.slice(window.from, window.from + window.limit);
+        const coloured = await options.highlight(shown);
+        // Late colours may be ready next time: don't keep the plain lines.
+        if (!coloured) frags.fellBack = true;
+        return (
+          <>
+            <LineDiff
+              rows={shown}
+              coloured={coloured ?? []}
+              offset={window.from}
+              spans={hunkSpans(rows)}
+              fold={lineFold}
+            />
+            <WindowNote
+              unit="line"
+              total={rows.length}
+              window={window}
+              focused={options.focused}
+              href={at}
+            />
+          </>
+        );
+      },
       render,
     );
   }
