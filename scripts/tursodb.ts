@@ -4,7 +4,7 @@
 // version's. This compares versions only; the script is what checks the download's SHA-256.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const CHECKOUT = fileURLToPath(new URL("../", import.meta.url));
@@ -65,8 +65,9 @@ export function hasTursodb(checkout: string = CHECKOUT): boolean {
 
 /**
  * The tursodb to run: TURSODB_BIN, or where scripts/fetch-tursodb.sh puts it. Throws, saying what
- * to do, unless it's there and has the pinned version. It also refuses a `.tools` that's a symbolic
- * link: turbo doesn't look inside one, so it would replay a run that skipped the tests.
+ * to do, unless it's there and has the pinned version. Without TURSODB_BIN it also refuses a
+ * symbolic link to the binary or to a directory it's in: turbo doesn't hash what's behind one, so it
+ * could replay a run that skipped the tests or used another version.
  */
 export function findTursodb({
   chosen = process.env.TURSODB_BIN,
@@ -77,10 +78,9 @@ export function findTursodb({
       "tursodb is pinned for Linux x64 and arm64 and macOS arm64 only, so pnpm dev:stack doesn't run here. Use pnpm dev.",
     );
   const binary = chosen ? resolve(chosen) : join(checkout, fetched!);
-  const folder = dirname(binary);
-  if (!chosen && existsSync(binary) && real(folder) !== join(real(checkout), dirname(fetched!)))
+  if (!chosen && existsSync(binary) && real(binary) !== join(real(checkout), fetched!))
     throw new Error(
-      `${folder} is, or is in, a symbolic link, which turbo's cache doesn't follow. Remove the link, and set TURSODB_BIN to ${real(binary)} to use that copy.`,
+      `${binary} is a symbolic link, or is behind one, which turbo's cache doesn't follow. Remove the link, and set TURSODB_BIN to ${real(binary)} to use that copy.`,
     );
   const wrong = problem(binary, pinnedVersion(checkout));
   if (!wrong) return binary;

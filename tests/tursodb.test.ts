@@ -70,14 +70,18 @@ describe.skipIf(!fetchedPath)("findTursodb", () => {
     );
   });
 
-  it("refuses a linked .tools, which turbo's cache would miss, but not a linked checkout", async () => {
+  it("refuses its own copy behind a link, which turbo doesn't follow, but not a linked checkout", async () => {
     const path = await binary(join(scratch, "shared", fetchedPath!), 'echo "Turso 1.2.3"');
-    await symlink(join(scratch, "shared/.tools"), join(checkout, ".tools"));
-    expect(hasTursodb(checkout)).toBe(true);
-    expect(refusal()).toContain(`set TURSODB_BIN to ${await realpath(path)} to use that copy`);
-    expect(findTursodb({ chosen: path, checkout })).toBe(path);
+    // `.tools`, the directory in it, and the binary.
+    for (let link = fetchedPath!; link !== "."; link = dirname(link)) {
+      await mkdir(dirname(join(checkout, link)), { recursive: true });
+      await symlink(join(scratch, "shared", link), join(checkout, link));
+      expect(hasTursodb(checkout)).toBe(true);
+      expect(refusal()).toContain(`set TURSODB_BIN to ${await realpath(path)} to use that copy`);
+      expect(findTursodb({ chosen: path, checkout })).toBe(path);
+      await rm(join(checkout, ".tools"), { recursive: true });
+    }
 
-    await rm(join(checkout, ".tools"));
     await binary(fetched, 'echo "Turso 1.2.3"');
     const alias = join(scratch, "alias");
     await symlink(checkout, alias);
