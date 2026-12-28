@@ -3,7 +3,10 @@
 //
 // A turbo task of its own (`build:viewer`): the writer's tests serve these files too, so it reads
 // workspace packages from source (`@waypoint/source`, also for this script's own import of
-// @waypoint/ui) and needs no library build. Run it with `node --conditions=@waypoint/source`.
+// @waypoint/ui) and needs no library build. Run it with `node --conditions=@waypoint/source`; an
+// argument names another directory to write to.
+import { join } from "node:path";
+
 import {
   controlsCss,
   panelCss,
@@ -18,11 +21,12 @@ import { build } from "esbuild";
 import { viewerCssSource } from "./src/viewer/css.ts";
 
 const at = (path: string): string => new URL(path, import.meta.url).pathname;
+const output = process.argv[2] ?? at("dist/viewer");
 const conditions = ["@waypoint/source"];
 
 await build({
   entryPoints: [at("src/client/viewer-client.browser.ts")],
-  outfile: at("dist/viewer/viewer-client.browser.js"),
+  outfile: join(output, "viewer-client.browser.js"),
   bundle: true,
   platform: "browser",
   format: "iife",
@@ -34,7 +38,7 @@ await build({
 
 await build({
   entryPoints: [at("src/client/viewer-pages.browser.ts")],
-  outfile: at("dist/viewer/viewer-pages.browser.js"),
+  outfile: join(output, "viewer-pages.browser.js"),
   bundle: true,
   platform: "browser",
   format: "iife",
@@ -65,7 +69,7 @@ await build({
     resolveDir: at("src/viewer"),
     sourcefile: "viewer.css",
   },
-  outfile: at("dist/viewer/viewer.css"),
+  outfile: join(output, "viewer.css"),
   bundle: true,
   // The chrome's font is served by the writer itself (CHROME_FONT_PATH), not bundled.
   external: ["/assets/*"],
