@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.13.0](https://github.com/SeanCassiere/waypoint/compare/v0.12.0...v0.13.0) (2026-12-28)
+
+
+### Features
+
+* **dev:** run a local writer and public reader with pnpm dev ([#228](https://github.com/SeanCassiere/waypoint/issues/228)) ([7632b3f](https://github.com/SeanCassiere/waypoint/commit/7632b3fa2713e1908a876c0f67013b9a32c7423a))
+* **dev:** run the sync tests once tursodb is downloaded ([#232](https://github.com/SeanCassiere/waypoint/issues/232)) ([bc6e242](https://github.com/SeanCassiere/waypoint/commit/bc6e2423105c5831b5f1951e17727a43fc4ea755))
+* **dev:** show viewer script and CSS changes under pnpm dev after a refresh ([#230](https://github.com/SeanCassiere/waypoint/issues/230)) ([f21216d](https://github.com/SeanCassiere/waypoint/commit/f21216d8cc794dabb4c9fbaf4366f1e81c637ac7))
+* **dev:** test sync and the real Worker locally with pnpm dev:stack ([#231](https://github.com/SeanCassiere/waypoint/issues/231)) ([9698137](https://github.com/SeanCassiere/waypoint/commit/9698137c9bcd2843055032a2fa7d91025767cc6f))
+* **viewer:** make line diffs easier to read with syntax colours ([#238](https://github.com/SeanCassiere/waypoint/issues/238)) ([15a44a9](https://github.com/SeanCassiere/waypoint/commit/15a44a98ef190a2bf1d144acae02679f0b18d34d))
+* **writer:** clean up many collections and links at once with bulk actions ([#225](https://github.com/SeanCassiere/waypoint/issues/225)) ([04532f2](https://github.com/SeanCassiere/waypoint/commit/04532f250ca5b535799814e328ed92a8b82caa4c))
+
+
+### Bug Fixes
+
+* **deps:** bump diff from 9.0.0 to 10.0.1 ([#237](https://github.com/SeanCassiere/waypoint/issues/237)) ([ce214cc](https://github.com/SeanCassiere/waypoint/commit/ce214cc1158c9a5f5d351efa5bb5dcabf0554eca))
+* **deps:** bump the production-dependencies group with 8 updates ([#236](https://github.com/SeanCassiere/waypoint/issues/236)) ([5e84dde](https://github.com/SeanCassiere/waypoint/commit/5e84dde12c9d1203b4bf91b52364cec793dec0e2))
+
+
+### Code Refactoring
+
+* **writer:** let another process run the writer with startWriter() ([#227](https://github.com/SeanCassiere/waypoint/issues/227)) ([1ab51c1](https://github.com/SeanCassiere/waypoint/commit/1ab51c1e5729bd76d4b9c56f3bced9c17d3711bd))
+
 ## [0.12.0](https://github.com/SeanCassiere/waypoint/compare/v0.11.1...v0.12.0) (2026-12-23)
 
 
