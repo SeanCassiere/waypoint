@@ -67,7 +67,8 @@ pnpm build      # every package (tsdown, esbuild, Wrangler's dry run for the rea
   x64 or arm64, or macOS arm64). Run `bash scripts/fetch-tursodb.sh` once, and `pnpm test` includes
   them. Until then they're skipped, and `pnpm test` ends by saying so. They and `pnpm dev:stack` stop
   if `tursodb` isn't the version this checkout pins, which can change when you pull or switch
-  branches. The message says what to run. To use another copy, set `TURSODB_BIN` to its path.
+  branches. The message says what to run. To use another copy, set `TURSODB_BIN` to its
+  absolute path.
 
 - **Browser tests** run the writer viewer and the public reader shell in a real Chromium, after
   `pnpm build`:

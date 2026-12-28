@@ -1,6 +1,6 @@
 // How `pnpm dev:stack` and the tests find tursodb and check its version (scripts/tursodb.ts), on
 // made-up checkouts with a pin and binaries of their own.
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -68,6 +68,20 @@ describe.skipIf(!fetchedPath)("findTursodb", () => {
     expect(refusal()).toBe(
       "tursodb is 1.2.2, but this checkout needs 1.2.3. Run `bash scripts/fetch-tursodb.sh`.",
     );
+  });
+
+  it("refuses a linked .tools, which turbo's cache would miss, but not a linked checkout", async () => {
+    const path = await binary(join(scratch, "shared", fetchedPath!), 'echo "Turso 1.2.3"');
+    await symlink(join(scratch, "shared/.tools"), join(checkout, ".tools"));
+    expect(hasTursodb(checkout)).toBe(true);
+    expect(refusal()).toContain(`set TURSODB_BIN to ${await realpath(path)} to use that copy`);
+    expect(findTursodb({ chosen: path, checkout })).toBe(path);
+
+    await rm(join(checkout, ".tools"));
+    await binary(fetched, 'echo "Turso 1.2.3"');
+    const alias = join(scratch, "alias");
+    await symlink(checkout, alias);
+    expect(findTursodb({ checkout: alias })).toBe(join(alias, fetchedPath!));
   });
 
   it("prefers TURSODB_BIN, and refuses one that isn't there instead of skipping", async () => {

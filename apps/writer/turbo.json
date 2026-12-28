@@ -15,7 +15,7 @@
     },
     // The sync tests run the tursodb that fetch-tursodb.sh pins and downloads into .tools/, and
     // tursodb.ts checks that. Without it they're skipped, so downloading it has to change the hash.
-    // Turbo hashes it although it's gitignored, but not through a symlinked directory.
+    // Turbo hashes it although it's gitignored.
     "test": {
       "dependsOn": ["$TURBO_EXTENDS$", "build:viewer"],
       "inputs": [
