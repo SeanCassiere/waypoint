@@ -4,6 +4,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Worker } from "node:worker_threads";
 
 import { renderFragments } from "@waypoint/render";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -299,6 +300,15 @@ const bashJob = (source: string, budgetMs: number) => {
     deadline: Date.now() + budgetMs,
   };
 };
+/** Counts the highlight jobs sent to workers from here on. */
+function countHighlights(): () => number {
+  const post = vi.spyOn(Worker.prototype, "postMessage");
+  return () =>
+    post.mock.calls.filter(
+      ([job]: unknown[]) =>
+        typeof job === "object" && job !== null && "kind" in job && job.kind === "highlight",
+    ).length;
+}
 describe("syntax colours' time limits", () => {
   it("stops waiting at the deadline, and ends the job itself, keeping the worker", async () => {
     const workers = new DiffWorkers({ max: 1 });
@@ -317,6 +327,38 @@ describe("syntax colours' time limits", () => {
     // The wall-clock limit (which logs) wasn't needed.
     expect(error).not.toHaveBeenCalled();
     error.mockRestore();
+    await workers.close();
+  });
+  it("refuses or drops what can't run in time, without sending it to a worker", async () => {
+    const workers = new DiffWorkers();
+    await workers.highlight(bashJob("echo hi", 10_000));
+    const posts = countHighlights();
+    const late = await Promise.all(
+      Array.from({ length: 50 }, () => workers.highlight(bashJob(slowBash, 50))),
+    );
+    expect(late.every((result) => result === undefined)).toBe(true);
+    // The worker is free again once the one that ran has ended, and nothing waits before this.
+    expect(await workers.highlight(bashJob("echo hi", 10_000))).toHaveLength(1);
+    expect(posts()).toBe(2);
+    expect(workers["highlights"]).toHaveLength(0);
+    vi.restoreAllMocks();
+    await workers.close();
+  });
+  it("never holds up diffs or fragments", async () => {
+    // Even with one worker for them.
+    const workers = new DiffWorkers({ max: 1 });
+    let settled = 0;
+    const slow = Array.from({ length: 5 }, async () => {
+      await workers.highlight(bashJob(slowBash, 3000));
+      settled++;
+    });
+    expect(await workers.fragments(["**a**"])).toEqual(["<p><strong>a</strong></p>"]);
+    const base = Array.from({ length: 6000 }, (_, index) => `line ${index}`).join("\n");
+    const file = fileOf("text/plain");
+    const diff = await workers.diff({ file, base, head: `${base}\nend`, mode: "lines" });
+    expect(diff.truncated).toBe(false);
+    expect(settled).toBe(0);
+    await Promise.all(slow);
     await workers.close();
   });
   it("colours a 1,000-line rewrite within the page's budget", async () => {
@@ -497,6 +539,33 @@ describe("the writer stays responsive during large compares", () => {
     );
     expect(fold.status).toBe(200);
     expect(fold.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("serves a diff ahead of a burst of slow highlights, and leaves no backlog", async () => {
+    const revision = await revisions({
+      "slow.sh": ["echo one\n", `echo two\n${slowBash}`],
+      "big.txt": [inOrder, `${inOrder}\nend`],
+    });
+    const api = `/api/revisions/${revision.revision_id}/compare`;
+    const posts = countHighlights();
+    let settled = false;
+    const folds = Promise.all(
+      Array.from({ length: 30 }, async () =>
+        app.request(`${api}/slow.sh?mode=lines&format=html&from=30&to=31&bfrom=30`),
+      ),
+    ).then((responses) => {
+      settled = true;
+      return responses;
+    });
+    await vi.waitFor(() => expect(posts()).toBe(1), { timeout: 1000, interval: 5 });
+    const diff = await app.request(`${api}/big.txt?mode=lines`);
+    expect(await diff.json()).toMatchObject({ truncated: false });
+    expect(settled).toBe(false);
+    for (const response of await folds)
+      expect([response.status, response.headers.get("cache-control")]).toEqual([200, "no-store"]);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(posts()).toBeLessThanOrEqual(2);
+    vi.restoreAllMocks();
   });
 
   it("shows a designed truncated state with links to both versions", async () => {

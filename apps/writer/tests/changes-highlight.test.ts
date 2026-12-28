@@ -24,6 +24,7 @@ let dir: string;
 let waypoint: Db;
 let queue: Db;
 let app: ReturnType<typeof createApp>;
+let blobs: BlobStore;
 const json = (value: unknown) => ({
   method: "POST",
   headers: { "content-type": "application/json" },
@@ -57,7 +58,7 @@ beforeEach(async () => {
   await migrate(waypoint, waypointMigrations);
   await migrate(queue, queueMigrations);
   await guardEnvironment(waypoint, opened.syncClient, "dev", false);
-  const blobs = new BlobStore(dir, config.maxBlobBytes);
+  blobs = new BlobStore(dir, config.maxBlobBytes);
   const reads = new ReadModel(waypoint, queue, config.baseUrl);
   app = createApp({
     waypoint,
@@ -111,7 +112,8 @@ const source = (changed: string) =>
     "",
   ].join("\n");
 
-describe("syntax colours on the Changes page", () => {
+// Longer than `coloured` may take.
+describe("syntax colours on the Changes page", { timeout: 30_000 }, () => {
   it("colours added, removed and unchanged lines, and leaves word marks plain", async () => {
     const { page, api } = await revisions(
       "a.ts",
@@ -151,6 +153,50 @@ describe("syntax colours on the Changes page", () => {
     expect((await coloured(page)).html).toMatch(
       /<span class="syn"><span style="[^"]+"># Plan<\/span>/,
     );
+  });
+
+  it("shows the diff without colours when its files can't be read again", async () => {
+    const { page, api } = await revisions("a.ts", source("let a = 1;"), source("let a = 2;"));
+    // The diff is cached; only the colours need the files now.
+    expect((await app.request(api)).status).toBe(200);
+    const error = vi.spyOn(console, "error").mockReturnValue();
+    const has = vi.spyOn(blobs, "has");
+    const plain = async () => {
+      const response = await app.request(page);
+      const html = await response.text();
+      expect(response.status).toBe(200);
+      expect(html).toContain("<ins>2</ins>");
+      expect(html).not.toContain('class="syn"');
+    };
+    has.mockRejectedValue(Object.assign(new Error("EIO: i/o error, read"), { code: "EIO" }));
+    await plain();
+    expect(error).toHaveBeenCalledTimes(1);
+    // A read that never ends is inside the time budget too.
+    has.mockReturnValue(new Promise<boolean>(() => {}));
+    await plain();
+    has.mockRestore();
+    error.mockRestore();
+    // Neither sticks.
+    await coloured(page);
+  });
+
+  it("colours an opened fold from the text it has already read", async () => {
+    const { page } = await revisions("a.ts", source("let a = 1;"), source("let a = 2;"));
+    const { html } = await coloured(page);
+    const url = /data-fold="([^"]+)"/.exec(html)?.[1]?.replaceAll("&amp;", "&") ?? "";
+    const real = blobs.has.bind(blobs);
+    const has = vi.spyOn(blobs, "has");
+    await vi.waitFor(
+      async () => {
+        has.mockReset();
+        has.mockRejectedValue(new Error("EIO")).mockImplementationOnce(real);
+        const response = await app.request(url);
+        expect(response.status).toBe(200);
+        expect(await response.text()).toContain('class="syn"');
+      },
+      { timeout: 20_000, interval: 100 },
+    );
+    has.mockRestore();
   });
 
   it("leaves other types, and files over the limit, as they were", async () => {

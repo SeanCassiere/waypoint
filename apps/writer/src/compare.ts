@@ -208,6 +208,8 @@ const MAX_WORD_EDIT_LENGTH = 500;
 export const DIFF_TIME_BUDGET_MS = 1000;
 /** How long one Changes page, or one opened fold, waits for syntax colours in total. */
 export const HIGHLIGHT_TIME_BUDGET_MS = 1500;
+/** Highlight jobs that may wait for the running one; more are refused, and their lines are plain. */
+export const MAX_WAITING_HIGHLIGHTS = 8;
 
 class TooComplex extends Error {}
 
@@ -598,6 +600,11 @@ export type WorkerJob =
 /** Inputs up to this size (both sides, UTF-16 units) are diffed inline; larger go to a worker. */
 export const INLINE_DIFF_MAX = 32 * 1024;
 
+interface WaitingHighlight {
+  job: HighlightJob;
+  done: (result: unknown) => void;
+}
+
 function startDiffWorker(): Worker {
   const entry = workerEntry("compare-worker");
   return new Worker(entry.url, {
@@ -616,6 +623,8 @@ export class DiffWorkers {
   private readonly idle: Worker[] = [];
   private readonly waiting: Array<() => void> = [];
   private running = 0;
+  private readonly highlights: WaitingHighlight[] = [];
+  private highlighting = false;
   private readonly max: number;
   private readonly wallMs: number;
   constructor(options: { max?: number; wallMs?: number } = {}) {
@@ -654,21 +663,52 @@ export class DiffWorkers {
   }
 
   /**
-   * Colours a finished diff's rows (see highlightRows in @waypoint/render): a job of its own, so
-   * it can't cost the diff. `undefined`: late or failed. At the deadline the caller stops waiting,
-   * queued or not, but the worker carries on: the job ends soon after by itself, and a first one
-   * leaves the grammars loaded for the next.
+   * Colours a finished diff's rows (see highlightRows in @waypoint/render). `undefined`: refused,
+   * late or failed. This work is optional, so it never takes a diff's or a fragment batch's place:
+   * it runs one job at a time in a worker of its own beside theirs, and few may wait. At its
+   * deadline a waiting job is dropped with its input. A running one only loses its caller: it ends
+   * soon after by itself, and a first one leaves the grammars loaded for the next.
    */
-  async highlight(job: HighlightJob): Promise<(string | null)[] | undefined> {
-    let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<undefined>((resolve) => {
-      timer = setTimeout(() => resolve(undefined), Math.max(0, job.deadline - Date.now()));
+  highlight(job: HighlightJob): Promise<(string | null)[] | undefined> {
+    const left = job.deadline - Date.now();
+    if (left <= 0 || this.highlights.length >= MAX_WAITING_HIGHLIGHTS)
+      return Promise.resolve(undefined);
+    return new Promise((resolve) => {
+      const entry: WaitingHighlight = {
+        job,
+        done: (result) => {
+          clearTimeout(timer);
+          resolve(
+            Array.isArray(result)
+              ? result.map((item) => (typeof item === "string" ? item : null))
+              : undefined,
+          );
+        },
+      };
+      const timer = setTimeout(() => {
+        const at = this.highlights.indexOf(entry);
+        if (at >= 0) this.highlights.splice(at, 1);
+        entry.done(undefined);
+      }, left);
+      this.highlights.push(entry);
+      void this.runHighlights();
     });
-    const result = await Promise.race([this.run({ kind: "highlight", ...job }), late]);
-    clearTimeout(timer);
-    return Array.isArray(result)
-      ? result.map((item) => (typeof item === "string" ? item : null))
-      : undefined;
+  }
+
+  private async runHighlights(): Promise<void> {
+    if (this.highlighting) return;
+    this.highlighting = true;
+    for (let next = this.highlights.shift(); next; next = this.highlights.shift()) {
+      // A deadline can pass before its timer runs.
+      const expired = next.job.deadline <= Date.now();
+      next.done(
+        expired
+          ? undefined
+          : // oxlint-disable-next-line eslint/no-await-in-loop -- One at a time, on purpose.
+            await this.dispatch({ kind: "highlight", ...next.job }).catch(() => undefined),
+      );
+    }
+    this.highlighting = false;
   }
 
   /** Stops idle workers (tests and shutdown). */

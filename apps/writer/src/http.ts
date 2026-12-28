@@ -284,31 +284,50 @@ export function createApp(s: HttpServices): Hono {
     if (!result.truncated) diffs.set(key, result);
     return result;
   }
-  /** Syntax colours for a line diff's rows (see ViewerExtras). A file is coloured up to the same
-   * limits as its text view; over them, or without a language, its rows stay plain for good. */
+  /**
+   * Syntax colours for a line diff's rows (see ViewerExtras). A file is coloured up to the same
+   * limits as its text view; over them, or without a language, its rows stay plain for good. The
+   * budget covers the blob reads too, and no failure here may cost the caller its diff. A caller
+   * that has the head's text passes it.
+   */
   async function highlightRows(
     file: CompareFile,
     rows: readonly LineDiffRow[],
     budgetMs: number,
+    knownHead?: string,
   ): Promise<(string | null)[] | undefined> {
     const deadline = Date.now() + budgetMs;
-    const language = sourceLanguage(file.mime);
-    // Only removed lines come from the base.
-    const base = rows.some((row) => row.op === "delete") ? file.base : null;
-    const head = rows.some((row) => row.op === "equal" || row.op === "insert") ? file.head : null;
-    if (!language || Math.max(base?.size ?? 0, head?.size ?? 0) > TEXT_LIMITS.highlightBytes)
-      return [];
-    if (budgetMs <= 0) return undefined;
-    const [baseText, headText] = await Promise.all([blobText(base), blobText(head)]);
-    if (baseText === undefined || headText === undefined) return undefined;
-    return diffWorkers.highlight({
-      // Split as diffTextLines does, so the numbers agree with the line diff's.
-      base: splitLines(baseText ?? ""),
-      head: splitLines(headText ?? ""),
-      rows,
-      language,
-      deadline,
+    const colour = async () => {
+      const language = sourceLanguage(file.mime);
+      // Only removed lines come from the base.
+      const base = rows.some((row) => row.op === "delete") ? file.base : null;
+      const head = rows.some((row) => row.op === "equal" || row.op === "insert") ? file.head : null;
+      if (!language || Math.max(base?.size ?? 0, head?.size ?? 0) > TEXT_LIMITS.highlightBytes)
+        return [];
+      if (budgetMs <= 0) return undefined;
+      const [baseText, headText] = await Promise.all([blobText(base), knownHead ?? blobText(head)]);
+      if (baseText === undefined || headText === undefined) return undefined;
+      return diffWorkers.highlight({
+        // Split as diffTextLines does, so the numbers agree with the line diff's.
+        base: splitLines(baseText ?? ""),
+        head: splitLines(headText ?? ""),
+        rows,
+        language,
+        deadline,
+      });
+    };
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), Math.max(0, budgetMs));
     });
+    try {
+      return await Promise.race([colour(), late]);
+    } catch (error) {
+      console.error(`Syntax colours failed for ${file.path}: ${String(error)}`);
+      return undefined;
+    } finally {
+      clearTimeout(timer);
+    }
   }
   async function compareRevisions(id: string, baseId: string | undefined) {
     const head = await s.reads.revision(id);
@@ -1236,7 +1255,7 @@ export function createApp(s: HttpServices): Hono {
           head: from + at,
           text: line,
         }));
-        const coloured = await highlightRows(file, rows, HIGHLIGHT_TIME_BUDGET_MS);
+        const coloured = await highlightRows(file, rows, HIGHLIGHT_TIME_BUDGET_MS, text);
         // Late colours may be ready next time: don't keep the plain lines.
         return c.html(foldLinesFragment(rows, coloured), 200, {
           "cache-control": coloured ? "private, max-age=3600" : "no-store",
