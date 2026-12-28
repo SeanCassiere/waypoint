@@ -39,8 +39,9 @@ updates:
       prefix-development: "chore(deps)"
     # A dependency goes to the first group it matches.
     groups:
-      # Turso's packages move together, and with the tursodb binary the sync tests run
-      # (scripts/fetch-tursodb.sh); docs/turso-sync-notes.md records what was verified.
+      # Turso's packages move together. Dependabot can't move the tursodb binary the sync and
+      # dev:stack tests run (scripts/fetch-tursodb.sh): docs/turso-sync-notes.md has the steps, and
+      # records what was verified.
       turso:
         patterns: ["@tursodatabase/*"]
       # The markdown renderer's stack shapes rendition output: if a bump changes it, the

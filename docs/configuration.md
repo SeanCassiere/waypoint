@@ -2,7 +2,7 @@
 
 Every setting the writer, the MCP server and the public reader read, with defaults. How to obtain the credentials: [provisioning.md](provisioning.md); [Compose setup](self-hosting.md); how the environment marker and local-only mode came about: [decisions.md](decisions.md) (D54).
 
-`pnpm dev` reads none of these: it configures its local writer and reader itself ([CONTRIBUTING.md](../CONTRIBUTING.md#getting-set-up)).
+`pnpm dev` and `pnpm dev:stack` read none of these: they configure their local writer and reader themselves ([CONTRIBUTING.md](../CONTRIBUTING.md#getting-set-up)).
 
 Values are plain environment variables (the writer, the MCP server) or Worker bindings, secrets and variables (the reader). Never commit them: they live in mode-600 env files on the host and reach the processes at runtime only.
 

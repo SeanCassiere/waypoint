@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { describe, expect, it } from "vitest";
 
+import { findTursodb } from "../../../scripts/tursodb.ts";
 import type { Config } from "../src/config.ts";
 import { openDatabases } from "../src/db.ts";
 import { guardEnvironment, migrate, waypointMigrations } from "../src/migrations.ts";
@@ -33,8 +34,7 @@ describe("sync network I/O", () => {
   it.skipIf(!process.env.TURSODB_BIN)(
     "does not hold the statement mutex across a slow push",
     async () => {
-      const bin = process.env.TURSODB_BIN;
-      if (!bin) throw new Error("TURSODB_BIN required");
+      const bin = findTursodb();
       const dir = await mkdtemp(join(tmpdir(), "waypoint-sync-mutex-"));
       const upstream = await freePort();
       const server = spawn(bin, [join(dir, "cloud.db"), "--sync-server", `127.0.0.1:${upstream}`], {

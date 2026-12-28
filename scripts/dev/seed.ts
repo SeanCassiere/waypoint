@@ -1,6 +1,9 @@
-// The sample content of a new `pnpm dev` data directory, added through the writer's API like any
-// other content. `pnpm demo` has the larger set, with every state the UI can show.
+// The sample content of a new `pnpm dev` or `pnpm dev:stack` data directory, added through the
+// writer's API like any other content. `pnpm demo` has the larger set, with every state the UI can show.
+import { setTimeout as delay } from "node:timers/promises";
+
 import type { ShareLink } from "../../packages/core/src/index.ts";
+import { DEV, type DataOwner, readState, writeState } from "./data.ts";
 
 const SAMPLE_LABEL = "pnpm dev sample";
 
@@ -41,7 +44,7 @@ async function api<T>(origin: string, path: string, init?: RequestInit): Promise
 }
 
 /** Adds whatever is missing, so a run stopped halfway is finished by the next one. */
-export async function seed(origin: string): Promise<void> {
+async function seed(origin: string): Promise<void> {
   const ids = new Map(
     (
       await api<{ collections: { id: string; title: string }[] }>(origin, "/api/collections")
@@ -68,11 +71,40 @@ export async function seed(origin: string): Promise<void> {
 }
 
 /** A live link's URL: the sample one, or another once that's revoked. */
-export async function sampleLink(origin: string): Promise<string | undefined> {
+async function sampleLink(origin: string): Promise<string | undefined> {
   const { share_links: links } = await api<{ share_links: ShareLink[] }>(
     origin,
     "/api/share-links?state=active&limit=200",
   );
   const live = links.filter((link) => link.url !== null);
   return (live.find((link) => link.label === SAMPLE_LABEL) ?? live[0])?.url ?? undefined;
+}
+
+/** Adds the sample content to a new directory; returns a share URL that opens, if there is one. */
+export async function openSample(
+  root: string,
+  origin: string,
+  {
+    signal,
+    owner = DEV,
+    pollMs = 100,
+  }: { signal: AbortSignal; owner?: DataOwner; pollMs?: number },
+): Promise<string | undefined> {
+  const state = await readState(root, owner);
+  if (!state.seeded) {
+    await seed(origin);
+    await writeState(root, { ...state, seeded: true }, owner);
+  }
+  const url = await sampleLink(origin);
+  if (!url) return undefined;
+  // A new link opens once its collection has committed.
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline && !signal.aborted) {
+    const response = await fetch(url);
+    await response.body?.cancel();
+    if (response.ok) return url;
+    await delay(pollMs);
+  }
+  if (signal.aborted) return undefined;
+  throw new Error(`${url} doesn't open in the reader`);
 }

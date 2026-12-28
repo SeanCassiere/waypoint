@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { describe, it, expect } from "vitest";
 
+import { findTursodb } from "../../../scripts/tursodb.ts";
 import { BlobStore } from "../src/blob-store.ts";
 import { MemoryBucket } from "../src/bucket.ts";
 import { WriterCommitter } from "../src/committer.ts";
@@ -38,8 +39,7 @@ describe("production SyncClient", () => {
   it.skipIf(!process.env.TURSODB_BIN)(
     "pulls, pushes, and checkpoints through a local sync server",
     async () => {
-      const bin = process.env.TURSODB_BIN;
-      if (!bin) throw new Error("TURSODB_BIN required");
+      const bin = findTursodb();
       const dir = await mkdtemp(join(tmpdir(), "waypoint-sync-test-"));
       const socket = createServer();
       await new Promise<void>((resolve) => socket.listen(0, "127.0.0.1", resolve));
@@ -206,8 +206,7 @@ describe("production SyncClient", () => {
   it.skipIf(!process.env.TURSODB_BIN)(
     "drops cached statements when a pull brings data and schema changes",
     async () => {
-      const bin = process.env.TURSODB_BIN;
-      if (!bin) throw new Error("TURSODB_BIN required");
+      const bin = findTursodb();
       const dir = await mkdtemp(join(tmpdir(), "waypoint-sync-statements-"));
       const socket = createServer();
       await new Promise<void>((resolve) => socket.listen(0, "127.0.0.1", resolve));
