@@ -25,7 +25,7 @@ esac
 mkdir -p .tools
 archive=.tools/turso_cli-$version-$target.tar.xz
 curl -fL --retry 3 "https://github.com/tursodatabase/turso/releases/download/$version/turso_cli-$target.tar.xz" -o "$archive"
-# macOS has shasum instead of sha256sum.
+# Some macOS versions have shasum but no sha256sum.
 if command -v sha256sum >/dev/null; then check=(sha256sum); else check=(shasum -a 256); fi
 printf '%s  %s\n' "$sha256" "$archive" | "${check[@]}" -c -
 tar -xJf "$archive" -C .tools

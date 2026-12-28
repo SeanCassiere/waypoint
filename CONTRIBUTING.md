@@ -30,8 +30,9 @@ from the writer and its link works too; revoke it and the reader answers 404 wit
   ones move with it.
 - It ignores `WAYPOINT_*`, `TURSO_*` and `R2_*` variables in your shell and never contacts a cloud.
 - The writer needs Turso's native package, which exists for Linux x64 and arm64 (glibc), macOS arm64
-  and Windows x64. So it can't run on an Intel Mac. It's used and tested on Linux x64; macOS arm64
-  and Windows are untested.
+  and Windows x64. So it can't run on an Intel Mac. It's used and tested on Linux x64, and was checked
+  by hand on macOS 27 on Apple Silicon, without the browser tests (CI has no Mac job). Linux arm64 and
+  Windows are untested.
 
 **When you change sync, storage or the Worker**, use `pnpm dev:stack` as well. It's closer to
 production: the built writer with real Turso Sync, and the reader's Worker under Wrangler, each
@@ -53,7 +54,8 @@ pnpm dev:stack                  # writer http://127.0.0.1:7440, reader http://12
 - `no such table: turso_sync_last_change_id` from `tursodb` on the first start is harmless.
 - **It can't catch permission mistakes.** The stand-ins accept any token or signature, so a reader
   that tried to write, or a wrong credential, would only fail against the real services.
-- It runs on Linux x64 and arm64 and on macOS arm64, but has only been tested on Linux x64.
+- It's tested on Linux x64, and was checked by hand on macOS 27 on Apple Silicon. It should run on
+  Linux arm64 too, but that's untested.
 - CI runs it too (`tests/dev-stack.test.ts`).
 
 Before you open a PR:
