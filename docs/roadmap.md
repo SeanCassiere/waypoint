@@ -44,7 +44,6 @@ Verified on a production instance: an MCP client installed with `npx` from the w
 ## Next
 
 - **Pluggable storage:** `WAYPOINT_DB=local|turso` and `WAYPOINT_BLOBS=local|s3`, so cloud metadata and cloud blobs can be chosen independently (for example a local DB with S3 blobs), and a migration from local-only to synced.
-- **macOS:** the Turso Sync native module and the sync test server (`tursodb`) on macOS arm64, so a writer and the sync tests run on a Mac.
 - **Writer authentication** as an option, for deployments where reaching the writer's network shouldn't be enough (see the tailnet zone in [trust-model.md](trust-model.md)).
 - **Tailscale Services** for the writer, instead of a sidecar node per service.
 
@@ -65,5 +64,5 @@ Verified on a production instance: an MCP client installed with `npx` from the w
 ## Open questions
 
 - Whether R2 bills a 412 from a conditional PUT as a Class A operation.
-- Turso Sync on macOS arm64.
+- Turso Sync on macOS arm64 against Turso's cloud (it works against a local `tursodb`; see [turso-sync-notes.md](turso-sync-notes.md#clients-and-platform-s2)).
 - Undelete races between two writers (untested; see [turso-sync-notes.md](turso-sync-notes.md#still-unverified)).

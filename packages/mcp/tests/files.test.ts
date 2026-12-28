@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -54,10 +54,20 @@ it("walks real and symlinked roots with basename and nested excludes", async () 
 
 it("detects normalized collisions and aborts the walk at the file limit", async () => {
   const dir = await mkdtemp(join(tmpdir(), "waypoint-normalize-"));
-  await writeFile(join(dir, "e\u0301.txt"), "two");
+  const decomposed = join(dir, "e\u0301.txt");
+  const precomposed = join(dir, "é.txt");
+  expect(decomposed).not.toBe(precomposed);
+  await writeFile(decomposed, "two");
   expect((await walkSourceDir({ dir })).map((file) => file.path)).toEqual(["é.txt"]);
-  await writeFile(join(dir, "é.txt"), "one");
-  await expect(walkSourceDir({ dir })).rejects.toMatchObject({ code: "path_case_conflict" });
+  await writeFile(precomposed, "one");
+  // macOS's file systems treat both names as one file, so there the second write replaced the first
+  // file's content and nothing can collide. Anywhere else, the walk must report the conflict.
+  const sameFile = (await readFile(decomposed, "utf8")) === "one";
+  const outcome = await walkSourceDir({ dir }).then(
+    (files) => files.map((file) => file.path),
+    (error: unknown) => (error instanceof Error && "code" in error ? error.code : error),
+  );
+  expect(outcome).toEqual(sameFile ? ["é.txt"] : "path_case_conflict");
   const other = await mkdtemp(join(tmpdir(), "waypoint-limit-"));
   await writeFile(join(other, "a.txt"), "a");
   await writeFile(join(other, "b.txt"), "b");

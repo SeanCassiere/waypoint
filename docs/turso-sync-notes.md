@@ -27,7 +27,8 @@ Re-checked on 0.8.3 (2026-10-24, Linux x64, Node 24): the writer's sync tests pa
 
 ## Clients and platform (S2)
 
-- **Node 24 and Node 26 on Linux x64** install and run the native sync package with pnpm 11, against both a local sync server and the dev cloud DB. Turso Sync on macOS arm64 is still untested; it matters only if the Mac ever runs a writer.
+- **Node 24 and Node 26 on Linux x64** install and run the native sync package with pnpm 11, against both a local sync server and the dev cloud DB.
+- **macOS arm64** was checked by hand (2026-12-28, macOS 27, Node 26), since CI has no Mac job: the native sync package installs, and the sync tests and `pnpm dev:stack` work against a local `tursodb` 0.8.3. Turso's cloud wasn't tried from there.
 - **`queue.db` uses `@tursodatabase/database`**, the same engine without sync, in its own file and connection in the same process as the synced `waypoint.db` (D34). `node:sqlite` also worked and is the fallback.
 - **The serverless client reads a Sync DB.** `@tursodatabase/serverless` accepts the `turso://` URL directly (it normalizes to HTTPS) or an explicit `https://` URL. The reader depends on this; read-only tokens and the Workers runtime were verified later, in phase 2.
 - **A local `tursodb` can't serve the serverless client by itself** (checked on `tursodb` 0.8.3 with `@tursodatabase/serverless` 1.4.1, 2026-12-25, Linux x64). The client only calls `POST /v3/cursor` and `POST /v3/pipeline`; `tursodb --sync-server` answers both with 404. Besides the sync endpoints it has `/v2/pipeline`, which takes only `execute` and `batch` requests (`close` is a 500). The reader's queries only use `/v3/cursor`, whose batch translates directly to a `/v2/pipeline` `batch`, so `pnpm dev:stack` puts a translator in between (`scripts/dev/turso-cursor.ts`, D96). Turso Cloud serves `/v3` itself.
@@ -53,7 +54,7 @@ After an `@tursodatabase/*` update alone, do steps 2, 3 and 5. Dependabot update
 
 ## Still unverified
 
-- Turso Sync on macOS arm64
+- Turso Sync on macOS arm64 against Turso's cloud
 - Whether R2 bills 412 responses
 - Undelete races between writers (tombstone delete vs. a concurrent re-delete)
 - A delete racing an update in the other push order
